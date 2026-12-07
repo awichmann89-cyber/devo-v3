@@ -74,7 +74,7 @@ export function PdfAccentColorForm({ initialColor }: Props) {
             className="px-3 py-2 text-sm font-semibold text-white"
             style={{ backgroundColor: safeColor }}
           >
-            Gruppe „Ton"
+            Gruppe „Ton“
           </div>
           <div className="px-3 py-2 text-sm text-muted-foreground">
             1× Mikrofon · 49,00 € / T
@@ -87,7 +87,7 @@ export function PdfAccentColorForm({ initialColor }: Props) {
             style={{ borderColor: safeColor }}
           >
             <span className="float-right">73,00 €</span>
-            Zwischensumme Gruppe „Ton"
+            Zwischensumme Gruppe „Ton“
           </div>
         </div>
       </div>

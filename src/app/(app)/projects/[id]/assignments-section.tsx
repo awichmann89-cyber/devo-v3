@@ -1870,7 +1870,7 @@ export function AssignmentsSection({
               {groupDialog?.mode === "create" ? "Gruppe anlegen" : "Gruppe bearbeiten"}
             </DialogTitle>
             <DialogDescription className="flex items-center gap-1.5">
-              Gruppen sind nur für dieses Projekt — z.B. „Ton", „Licht", „Bühne".
+              Gruppen sind nur für dieses Projekt — z.B. „Ton“, „Licht“, „Bühne“.
               <InfoHint text="Gebuchte Kabel erscheinen nie auf Angeboten oder Rechnungen — nur auf der Packliste." />
             </DialogDescription>
           </DialogHeader>

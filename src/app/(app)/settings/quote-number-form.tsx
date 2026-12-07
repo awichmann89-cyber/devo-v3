@@ -127,7 +127,7 @@ export function QuoteNumberForm({
         <div className="rounded-md border border-warning/40 bg-warning-subtle p-3 text-xs">
           Hinweis: Im aktuellen Jahr existiert bereits Sequenz{" "}
           <strong>{currentYearMax}</strong>. Niedrigere Werte für „Nächste
-          Nummer" werden automatisch auf <strong>{currentYearMax + 1}</strong>{" "}
+          Nummer“ werden automatisch auf <strong>{currentYearMax + 1}</strong>{" "}
           angehoben, damit keine Doppel-Nummern entstehen.
         </div>
       )}

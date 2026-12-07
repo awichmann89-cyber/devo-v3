@@ -1359,7 +1359,7 @@ export function ServicesSection({
                   <div className="flex flex-col items-center justify-center gap-2 py-12 text-center text-muted-foreground">
                     <FolderPlus className="h-8 w-8 opacity-30" />
                     <p className="text-sm">
-                      Lege eine Gruppe an (z.B. „Aufbau", „Eventtag", „Abbau"), um
+                      Lege eine Gruppe an (z.B. „Aufbau“, „Eventtag“, „Abbau“), um
                       Personal- und Transport-Positionen zuzuordnen.
                     </p>
                   </div>
@@ -1700,8 +1700,8 @@ export function ServicesSection({
               {groupDialog?.mode === "create" ? "Gruppe anlegen" : "Gruppe bearbeiten"}
             </DialogTitle>
             <DialogDescription>
-              Gruppen sind nur für dieses Projekt — z.B. „Aufbau", „Eventtag",
-              „Abbau".
+              Gruppen sind nur für dieses Projekt — z.B. „Aufbau“, „Eventtag“,
+              „Abbau“.
             </DialogDescription>
           </DialogHeader>
           <form

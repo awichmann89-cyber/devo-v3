@@ -278,8 +278,8 @@ export function SubhireDialog({
               </SelectContent>
             </Select>
             <p className="text-[11px] text-muted-foreground">
-              Bestimmt, in welcher Gruppe die Position unter „Zumietung &amp; Kosten"
-              steht. „Automatisch" legt bei Bedarf eine Gruppe mit dem Namen des
+              Bestimmt, in welcher Gruppe die Position unter „Zumietung &amp; Kosten“
+              steht. „Automatisch“ legt bei Bedarf eine Gruppe mit dem Namen des
               Vermieters an — die Zuordnung lässt sich dort jederzeit ändern.
             </p>
           </div>

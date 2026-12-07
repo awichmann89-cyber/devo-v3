@@ -33,7 +33,7 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
   const { token } = await params;
   const { ersetzt } = await searchParams;
 
-  let quote = await prisma.quote.findUnique({
+  const quote = await prisma.quote.findUnique({
     where: { acceptToken: token },
     include: {
       project: { select: { id: true, name: true } },

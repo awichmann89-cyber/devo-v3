@@ -1124,7 +1124,7 @@ export function CostsSection({
             <DialogDescription>
               Gruppen nehmen Zumietungen und Sonstiges gemeinsam auf und gelten nur
               für dieses Projekt — z.B. der Vermieter, bei dem du zumietest, oder
-              „Crew", „Transport".
+              „Crew“, „Transport“.
             </DialogDescription>
           </DialogHeader>
           <form

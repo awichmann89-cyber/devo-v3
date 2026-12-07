@@ -138,7 +138,7 @@ export function CustomerDialog({
             <div className="space-y-2">
               <Label>Zweite Namenszeile (Auswahl)</Label>
               <p className="text-xs text-muted-foreground">
-                Z.B. Abteilung oder „c/o …". Welche Zeile gedruckt wird, wählst du im
+                Z.B. Abteilung oder „c/o …“. Welche Zeile gedruckt wird, wählst du im
                 Projekt.
               </p>
               {form.nameLines.map((line, i) => (

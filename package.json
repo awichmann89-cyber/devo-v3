@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "prisma generate && prisma migrate deploy && prisma db seed && next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "check:ui": "node scripts/check-ui-conventions.mjs",
     "check:migrations": "node scripts/check-migration-order.mjs",
