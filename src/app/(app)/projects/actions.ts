@@ -185,15 +185,27 @@ export async function addAssignment(
       project.planningEnd,
       projectId
     );
+    // Nur warnen, wenn der Bestand tatsächlich überschritten wird — eine
+    // parallele Buchung in einem anderen Projekt allein ist kein Problem.
     if (conflicts.length > 0) {
-      return {
-        ok: false,
-        conflicts: conflicts.map((c) => ({
-          projectName: c.project.name,
-          planningStart: c.project.planningStart,
-          planningEnd: c.project.planningEnd,
-        })),
-      };
+      const stock = conflicts[0].device.stockQuantity;
+      const otherDemand = conflicts.reduce((sum, c) => sum + c.quantity, 0);
+      const ownExisting = await prisma.projectAssignment.aggregate({
+        where: { projectId, deviceId: data.deviceId },
+        _sum: { quantity: true },
+      });
+      const totalDemand =
+        otherDemand + (ownExisting._sum.quantity ?? 0) + data.quantity;
+      if (totalDemand > stock) {
+        return {
+          ok: false,
+          conflicts: conflicts.map((c) => ({
+            projectName: c.project.name,
+            planningStart: c.project.planningStart,
+            planningEnd: c.project.planningEnd,
+          })),
+        };
+      }
     }
   }
 

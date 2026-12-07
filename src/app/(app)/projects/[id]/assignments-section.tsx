@@ -2113,7 +2113,7 @@ export function AssignmentsSection({
       <ConfirmDialog
         open={conflictPrompt !== null}
         onOpenChange={(o) => !o && setConflictPrompt(null)}
-        title="Gerät bereits in anderen Projekten gebucht"
+        title="Gerät überbucht"
         description={
           conflictPrompt && (
             <>
@@ -2127,8 +2127,8 @@ export function AssignmentsSection({
                 ))}
               </ul>
               <div className="mt-2 text-xs text-muted-foreground">
-                Trotzdem buchen? Die Verfügbarkeit wird über die Bestandsmenge
-                geprüft, sodass mehrere Projekte das Gerät teilen können.
+                Im Zeitraum werden mehr Geräte benötigt als im Bestand
+                vorhanden sind. Trotzdem buchen?
               </div>
             </>
           )
