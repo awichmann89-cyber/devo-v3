@@ -61,7 +61,8 @@ export async function GET(req: Request) {
   }
 
   const assignments = await prisma.personAssignment.findMany({
-    where: { personId: person.id },
+    // Einsätze in stornierten Projekten fallen aus dem Abo-Feed.
+    where: { personId: person.id, project: { status: { not: "CANCELLED" } } },
     include: {
       projectService: {
         select: { serviceItem: { select: { name: true } } },

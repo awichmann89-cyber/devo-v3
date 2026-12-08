@@ -18,11 +18,11 @@ export async function GET(req: Request) {
     return new NextResponse("Forbidden", { status: 403 });
   }
 
-  // Stornierte Projekte bleiben im Feed sichtbar — der Status wird über das
-  // Emoji im Betreff transportiert.
+  // Stornierte Projekte fallen aus dem Abo-Feed — Kalender-Apps entfernen
+  // die Termine dann beim nächsten Abruf. Im Cratel-Kalender bleiben sie.
   const projects = await prisma.project.findMany({
     // Verkaufsprojekte haben keinen Zeitraum — kein Kalendereintrag.
-    where: { kind: { not: "VERKAUF" } },
+    where: { kind: { not: "VERKAUF" }, status: { not: "CANCELLED" } },
     include: {
       customer: { select: { name: true } },
       projectNotes: { orderBy: { updatedAt: "desc" } },
