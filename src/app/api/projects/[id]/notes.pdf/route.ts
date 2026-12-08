@@ -7,6 +7,43 @@ import { setupGeistFont } from "@/lib/pdf-fonts";
 import { parseMarkdownBlocks } from "@/lib/markdown-pdf";
 import { buildProjectPdfFilename } from "@/lib/utils";
 
+/**
+ * Bilder in Notizen liegen im Vercel-Blob-Store. Nur von dort wird geladen —
+ * die Adresse steht im Notiztext, und der Server soll nicht beliebige URLs
+ * abrufen.
+ */
+function isBlobUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && u.hostname.endsWith(".blob.vercel-storage.com");
+  } catch {
+    return false;
+  }
+}
+
+const IMAGE_FORMATS: Record<string, string> = {
+  "image/png": "PNG",
+  "image/jpeg": "JPEG",
+  "image/gif": "GIF",
+  "image/webp": "WEBP",
+};
+
+type LoadedImage = { data: Uint8Array; format: string };
+
+async function loadImage(url: string): Promise<LoadedImage | null> {
+  if (!isBlobUrl(url)) return null;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const type = (res.headers.get("content-type") ?? "").split(";")[0].trim();
+    const format = IMAGE_FORMATS[type];
+    if (!format) return null;
+    return { data: new Uint8Array(await res.arrayBuffer()), format };
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(req: Request, props: { params: Promise<{ id: string }> }) {
   const session = await auth();
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
@@ -22,6 +59,19 @@ export async function GET(req: Request, props: { params: Promise<{ id: string }>
     },
   });
   if (!project) return new NextResponse("Not found", { status: 404 });
+
+  // Bilder vorab parallel laden — gezeichnet wird danach synchron.
+  const imageUrls = new Set<string>();
+  for (const note of project.projectNotes) {
+    for (const block of parseMarkdownBlocks(note.content)) {
+      if (block.kind === "image") imageUrls.add(block.url);
+    }
+  }
+  const images = new Map<string, LoadedImage | null>(
+    await Promise.all(
+      Array.from(imageUrls).map(async (url) => [url, await loadImage(url)] as const)
+    )
+  );
 
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   // Geist statt Helvetica — sonst zerlegt jsPDF alles außerhalb von WinAnsi
@@ -188,6 +238,46 @@ export async function GET(req: Request, props: { params: Promise<{ id: string }>
           doc.setDrawColor(220);
           doc.line(MARGIN_X, y - 1, PAGE_WIDTH - MARGIN_X, y - 1);
           y += 4;
+          break;
+        }
+        case "image": {
+          const img = images.get(block.url);
+          let drawn = false;
+          if (img) {
+            try {
+              const props = doc.getImageProperties(img.data);
+              // Ohne feste Breite: Originalgröße (96 dpi), höchstens volle Breite.
+              let w = block.width
+                ? (MAX_WIDTH * block.width) / 100
+                : Math.min(MAX_WIDTH, props.width * 0.2646);
+              let h = (w * props.height) / props.width;
+              // Sehr hohe Bilder auf eine Seite verkleinern.
+              const maxH = PAGE_BOTTOM - 25;
+              if (h > maxH) {
+                w = (w * maxH) / h;
+                h = maxH;
+              }
+              ensureSpace(h + 2);
+              const x =
+                block.align === "center"
+                  ? MARGIN_X + (MAX_WIDTH - w) / 2
+                  : block.align === "right"
+                    ? MARGIN_X + MAX_WIDTH - w
+                    : MARGIN_X;
+              doc.addImage(img.data, img.format, x, y - 3, w, h);
+              y += h + 2;
+              drawn = true;
+            } catch {
+              drawn = false;
+            }
+          }
+          if (!drawn) {
+            doc.setFontSize(10);
+            doc.setFont(FONT, "normal");
+            doc.setTextColor(110);
+            writeLines(`[Bild${block.alt ? `: ${block.alt}` : ""}]`, MARGIN_X, 5);
+            doc.setTextColor(0);
+          }
           break;
         }
         case "table": {

@@ -36,8 +36,10 @@ import {
   updateProjectNote,
   deleteProjectNote,
   toggleProjectNoteTask,
+  createNoteImageUploadToken,
 } from "./notes-actions";
 import { toastError } from "@/lib/toast";
+import { put } from "@vercel/blob/client";
 
 export interface NoteVM {
   id: string;
@@ -295,6 +297,22 @@ function NoteDialog({
   const [pending, startTransition] = useTransition();
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
+  // Bilder gehen direkt vom Browser in den Blob-Store (wie Projekt-Dateien);
+  // in der Notiz steht danach nur ihre Adresse.
+  async function uploadImage(file: File): Promise<string> {
+    const { clientToken, pathname } = await createNoteImageUploadToken(projectId, {
+      name: file.name,
+      size: file.size,
+      contentType: file.type,
+    });
+    const blob = await put(pathname, file, {
+      access: "public",
+      token: clientToken,
+      contentType: file.type,
+    });
+    return blob.url;
+  }
+
   // Ungespeicherte Änderungen? Dann schließt weder ein Klick neben das
   // Fenster noch Esc/X/Abbrechen den Dialog stillschweigend — es kommt erst
   // eine Rückfrage, damit kein Text versehentlich verloren geht.
@@ -412,6 +430,7 @@ function NoteDialog({
                   label="Beschreibung"
                   people={people}
                   disabled={pending}
+                  onUploadImage={uploadImage}
                   placeholder="Notiz schreiben…"
                 />
               </div>

@@ -10,6 +10,7 @@ import {
   type MentionCandidate,
   type NoteToken,
 } from "@/lib/note-tasks";
+import { parseImageSrc } from "@/lib/note-images";
 
 /**
  * Gerenderte Markdown-Ausgabe (GFM: Tabellen, Aufgaben, Durchstreichen).
@@ -151,6 +152,26 @@ export function MarkdownView({
             <td className="border border-border px-2 py-1 align-top">{children}</td>
           ),
           hr: () => <hr className="my-3 border-border" />,
+          img: ({ src, alt }) => {
+            if (typeof src !== "string" || !src) return null;
+            const { url, width, align } = parseImageSrc(src);
+            return (
+              // Bilder liegen im Blob-Store mit beliebigen Maßen — next/image
+              // bräuchte feste Größen und eine Domain-Freigabe.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={url}
+                alt={alt ?? ""}
+                loading="lazy"
+                className={cn(
+                  "my-1 block h-auto max-w-full rounded-md",
+                  align === "center" && "mx-auto",
+                  align === "right" && "ml-auto"
+                )}
+                style={width ? { width: `${width}%` } : undefined}
+              />
+            );
+          },
           strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
           em: ({ children }) => <em className="italic">{children}</em>,
           del: ({ children }) => (

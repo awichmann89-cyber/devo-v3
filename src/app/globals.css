@@ -184,6 +184,13 @@
   .markdown-editor .tiptap pre code {
     @apply bg-transparent p-0 text-inherit;
   }
+  /* Bilder: Breite/Ausrichtung kommen als Inline-Style (markdown-image.ts). */
+  .markdown-editor .tiptap img {
+    @apply my-1 cursor-pointer rounded-md;
+  }
+  .markdown-editor .tiptap img.ProseMirror-selectednode {
+    @apply outline outline-2 outline-offset-2 outline-primary;
+  }
   .markdown-editor .tiptap hr {
     @apply my-3 border-t border-border;
   }

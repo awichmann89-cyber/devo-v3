@@ -12,6 +12,9 @@ import { TableKit } from "@tiptap/extension-table";
 import { Placeholder } from "@tiptap/extensions";
 import { Markdown, type MarkdownStorage } from "tiptap-markdown";
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowDownToLine,
   ArrowLeftToLine,
   ArrowRightToLine,
@@ -23,8 +26,10 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  ImagePlus,
   Italic,
   Link as LinkIcon,
+  Loader2,
   List,
   ListOrdered,
   ListTodo,
@@ -51,6 +56,9 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { findNoteTokens, type MentionCandidate } from "@/lib/note-tasks";
+import { IMAGE_WIDTHS, NOTE_IMAGE_TYPES, type ImageAlign } from "@/lib/note-images";
+import { NoteImage } from "@/components/ui/markdown-image";
+import { toastError } from "@/lib/toast";
 
 // tiptap-markdown legt seinen Serializer unter `editor.storage.markdown` ab,
 // meldet das aber nicht am Storage-Interface von TipTap an.
@@ -77,6 +85,7 @@ export function MarkdownEditor({
   label,
   people,
   disabled = false,
+  onUploadImage,
   className,
 }: {
   value: string;
@@ -90,8 +99,19 @@ export function MarkdownEditor({
    */
   people?: MentionCandidate[];
   disabled?: boolean;
+  /**
+   * Lädt ein Bild hoch und liefert dessen Adresse. Gesetzt → Bilder lassen sich
+   * über die Leiste, per Drag & Drop und aus der Zwischenablage einfügen.
+   */
+  onUploadImage?: (file: File) => Promise<string>;
   className?: string;
 }) {
+  // Der Editor wird einmal erzeugt — Einfügen per Drop/Paste läuft deshalb
+  // über einen Ref auf den jeweils aktuellen Upload-Handler.
+  const uploadRef = React.useRef<((files: File[], pos?: number) => void) | null>(null);
+  const [uploading, setUploading] = React.useState(0);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+
   // Der Editor wird einmal erzeugt; über den Ref sehen seine Plugins trotzdem
   // immer die aktuelle Benutzerliste.
   const peopleRef = React.useRef<MentionCandidate[]>(people ?? []);
@@ -117,6 +137,7 @@ export function MarkdownEditor({
       TaskListWithTightAttribute,
       TaskItem.configure({ nested: true }),
       TableKit.configure({ table: { resizable: true } }),
+      NoteImage,
       Placeholder.configure({ placeholder: placeholder ?? "" }),
       Markdown.configure({
         // Kein Roh-HTML: Die Anzeige (MarkdownView) rendert ebenfalls kein HTML —
@@ -135,6 +156,21 @@ export function MarkdownEditor({
     content: value,
     editorProps: {
       handleKeyDown: (_view, event) => keyHandlerRef.current(event),
+      handlePaste: (_view, event) => {
+        const files = imageFiles(event.clipboardData?.files);
+        if (files.length === 0 || !uploadRef.current) return false;
+        uploadRef.current(files);
+        return true;
+      },
+      handleDrop: (view, event, _slice, moved) => {
+        // Verschieben eines vorhandenen Bilds im Text übernimmt TipTap selbst.
+        if (moved) return false;
+        const files = imageFiles(event.dataTransfer?.files);
+        if (files.length === 0 || !uploadRef.current) return false;
+        const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+        uploadRef.current(files, pos);
+        return true;
+      },
       attributes: {
         class: "focus:outline-none",
         spellcheck: "true",
@@ -147,6 +183,33 @@ export function MarkdownEditor({
       onChange(instance.storage.markdown.getMarkdown());
     },
   });
+
+  uploadRef.current = onUploadImage
+    ? (files, pos) => {
+        if (!editor) return;
+        for (const file of files) {
+          setUploading((n) => n + 1);
+          onUploadImage(file)
+            .then((url) => {
+              const alt = file.name.replace(/\.[^.]+$/, "");
+              // Als eigener Absatz — so steht das Bild im Markdown in einer
+              // eigenen Zeile und wird auch im PDF als Bild erkannt.
+              const content = {
+                type: "paragraph",
+                content: [{ type: "image", attrs: { src: url, alt } }],
+              };
+              const chain = editor.chain().focus();
+              if (typeof pos === "number") {
+                chain.insertContentAt(pos, content).run();
+              } else {
+                chain.insertContent(content).run();
+              }
+            })
+            .catch((err) => toastError(err, "Hochladen"))
+            .finally(() => setUploading((n) => n - 1));
+        }
+      }
+    : null;
 
   // Von außen gesetzte Werte übernehmen (Dialog öffnet mit anderer Notiz).
   // Beim Tippen greift der Vergleich nicht, weil `value` dann schon dem
@@ -272,6 +335,12 @@ export function MarkdownEditor({
         blockquote: instance.isActive("blockquote"),
         link: instance.isActive("link"),
         inTable: instance.isActive("table"),
+        image: instance.isActive("image")
+          ? {
+              width: (instance.getAttributes("image").width ?? null) as number | null,
+              align: (instance.getAttributes("image").align ?? "left") as ImageAlign,
+            }
+          : null,
         canUndo: instance.can().undo(),
         canRedo: instance.can().redo(),
       };
@@ -398,7 +467,38 @@ export function MarkdownEditor({
               .run()
           }
         />
+        {onUploadImage && (
+          <>
+            <ToolbarButton
+              icon={uploading > 0 ? Loader2 : ImagePlus}
+              label={uploading > 0 ? "Bild wird hochgeladen…" : "Bild einfügen"}
+              disabled={uploading > 0}
+              onClick={() => fileInputRef.current?.click()}
+            />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={NOTE_IMAGE_TYPES.join(",")}
+              multiple
+              hidden
+              onChange={(e) => {
+                const files = imageFiles(e.target.files);
+                e.target.value = "";
+                if (files.length > 0) uploadRef.current?.(files);
+              }}
+            />
+          </>
+        )}
       </fieldset>
+
+      {state?.image && editor && (
+        <ImageToolbar
+          editor={editor}
+          disabled={disabled}
+          width={state.image.width}
+          align={state.image.align}
+        />
+      )}
 
       {state?.inTable && editor && (
         <TableToolbar editor={editor} disabled={disabled} />
@@ -699,6 +799,82 @@ const TaskListWithTightAttribute = TaskList.extend({
     };
   },
 });
+
+/** Nur Bilddateien, die der Upload auch annimmt. */
+function imageFiles(list: FileList | null | undefined): File[] {
+  return Array.from(list ?? []).filter((f) =>
+    (NOTE_IMAGE_TYPES as readonly string[]).includes(f.type)
+  );
+}
+
+/** Erscheint, solange ein Bild ausgewählt ist: Breite, Ausrichtung, Löschen. */
+function ImageToolbar({
+  editor,
+  disabled,
+  width,
+  align,
+}: {
+  editor: Editor;
+  disabled: boolean;
+  width: number | null;
+  align: ImageAlign;
+}) {
+  function set(attrs: { width?: number | null; align?: ImageAlign }) {
+    editor.chain().focus().updateAttributes("image", attrs).run();
+  }
+
+  return (
+    <fieldset
+      disabled={disabled}
+      className="flex flex-wrap items-center gap-0.5 border-b bg-muted px-1.5 py-1"
+    >
+      <span className="px-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        Bild
+      </span>
+      {[...IMAGE_WIDTHS, null].map((w) => (
+        <Button
+          key={w ?? "original"}
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-pressed={width === w}
+          title={w ? `Breite ${w} %` : "Originalgröße"}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => set({ width: w })}
+          className={cn("px-2 text-xs", width === w && "bg-accent text-accent-foreground")}
+        >
+          {w ? `${w} %` : "Original"}
+        </Button>
+      ))}
+      <ToolbarDivider />
+      <ToolbarButton
+        icon={AlignLeft}
+        label="Linksbündig"
+        active={align === "left"}
+        onClick={() => set({ align: "left" })}
+      />
+      <ToolbarButton
+        icon={AlignCenter}
+        label="Zentriert"
+        active={align === "center"}
+        onClick={() => set({ align: "center" })}
+      />
+      <ToolbarButton
+        icon={AlignRight}
+        label="Rechtsbündig"
+        active={align === "right"}
+        onClick={() => set({ align: "right" })}
+      />
+      <ToolbarDivider />
+      <ToolbarButton
+        icon={Trash2}
+        label="Bild entfernen"
+        destructive
+        onClick={() => editor.chain().focus().deleteSelection().run()}
+      />
+    </fieldset>
+  );
+}
 
 function TableToolbar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
   return (

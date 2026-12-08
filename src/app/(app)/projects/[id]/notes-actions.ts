@@ -5,6 +5,9 @@ import { prisma } from "@/lib/prisma";
 import { requireRole, CAN_WRITE } from "@/lib/auth-helpers";
 import { projectNoteSchema } from "@/lib/validators";
 import { toggleTaskLine } from "@/lib/markdown-tasks";
+import { generateClientTokenFromReadWriteToken } from "@vercel/blob/client";
+import { blobPathPrefix, safeBlobName } from "@/lib/project-files";
+import { MAX_NOTE_IMAGE_BYTES, NOTE_IMAGE_TYPES } from "@/lib/note-images";
 
 /**
  * Aufgaben auf /tasks werden aus den Notizen abgeleitet — jede Änderung an
@@ -91,4 +94,45 @@ export async function deleteProjectNote(id: string) {
     select: { projectId: true },
   });
   revalidateNote(note.projectId);
+}
+
+/**
+ * Signiertes Token, mit dem der Browser ein Bild für eine Notiz direkt in den
+ * Blob-Store lädt (gleiches Verfahren wie bei Projekt-Dateien, siehe
+ * files-actions.ts). Bilder liegen unter projects/<id>/notes/ und tauchen
+ * nicht in der Dateiliste des Projekts auf.
+ */
+export async function createNoteImageUploadToken(
+  projectId: string,
+  file: { name: string; size: number; contentType: string }
+) {
+  await requireRole(CAN_WRITE);
+
+  if (!(NOTE_IMAGE_TYPES as readonly string[]).includes(file.contentType)) {
+    throw new Error("Nur PNG-, JPG-, GIF- oder WebP-Bilder möglich");
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    throw new Error("Bild ist leer");
+  }
+  if (file.size > MAX_NOTE_IMAGE_BYTES) {
+    const maxMb = Math.round(MAX_NOTE_IMAGE_BYTES / 1024 / 1024);
+    throw new Error(`Bild ist größer als ${maxMb} MB`);
+  }
+
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { id: true },
+  });
+  if (!project) throw new Error("Projekt nicht gefunden");
+
+  const pathname = `${blobPathPrefix(projectId)}notes/${safeBlobName(file.name)}`;
+  const clientToken = await generateClientTokenFromReadWriteToken({
+    pathname,
+    addRandomSuffix: true,
+    maximumSizeInBytes: MAX_NOTE_IMAGE_BYTES,
+    allowedContentTypes: [file.contentType],
+    validUntil: Date.now() + 15 * 60 * 1000,
+  });
+
+  return { clientToken, pathname };
 }

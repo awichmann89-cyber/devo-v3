@@ -9,6 +9,7 @@
  */
 
 import { stripInline } from "@/lib/markdown-tasks";
+import { IMAGE_LINE, parseImageSrc, type ImageAlign } from "@/lib/note-images";
 
 export type MarkdownBlock =
   | { kind: "heading"; level: 1 | 2 | 3; text: string }
@@ -18,7 +19,14 @@ export type MarkdownBlock =
   | { kind: "quote"; text: string }
   | { kind: "code"; text: string }
   | { kind: "rule" }
-  | { kind: "table"; head: string[]; rows: string[][] };
+  | { kind: "table"; head: string[]; rows: string[][] }
+  | {
+      kind: "image";
+      url: string;
+      alt: string;
+      width: number | null;
+      align: ImageAlign;
+    };
 
 const HEADING = /^(#{1,3})\s+(.*)$/;
 const TASK = /^(\s*)(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s*(.*)$/;
@@ -70,6 +78,16 @@ export function parseMarkdownBlocks(content: string): MarkdownBlock[] {
       }
       i--;
       blocks.push({ kind: "table", head, rows });
+      continue;
+    }
+
+    // Bild allein in seiner Zeile (so legt es der Editor an). Bilder mitten im
+    // Text werden von stripInline zu ihrem Alt-Text.
+    const image = IMAGE_LINE.exec(line);
+    if (image) {
+      flushParagraph();
+      const { url, width, align } = parseImageSrc(image[2]);
+      blocks.push({ kind: "image", url, alt: image[1], width, align });
       continue;
     }
 
