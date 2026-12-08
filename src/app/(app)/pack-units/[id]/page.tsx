@@ -4,7 +4,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { InfoHint } from "@/components/ui/info-hint";
 import { Badge } from "@/components/ui/badge";
 import { DetailHeader } from "@/components/layout/detail-header";
-import { Package } from "lucide-react";
 import { formatCurrency, serialize } from "@/lib/utils";
 import { ItemsManager } from "./items-manager";
 import { DeletePackUnitButton } from "./delete-button";
@@ -159,25 +158,17 @@ export default async function PackUnitDetailPage(props: {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Package className="h-4 w-4" /> Inhalt
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ItemsManager
-            packUnitId={packUnit.id}
-            stockQuantity={stock}
-            items={serialize(packUnit.items)}
-            cableItems={serialize(packUnit.cableItems)}
-            allDevices={serialize(allDevices)}
-            allCables={serialize(allCables)}
-            allocationByDeviceId={allocationByDeviceId}
-            allocationByCableId={allocationByCableId}
-          />
-        </CardContent>
-      </Card>
+      <ItemsManager
+        packUnitId={packUnit.id}
+        stockQuantity={stock}
+        items={serialize(packUnit.items)}
+        cableItems={serialize(packUnit.cableItems)}
+        allDevices={serialize(allDevices)}
+        allCables={serialize(allCables)}
+        categories={categories}
+        allocationByDeviceId={allocationByDeviceId}
+        allocationByCableId={allocationByCableId}
+      />
     </div>
   );
 }

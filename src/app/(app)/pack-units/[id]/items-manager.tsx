@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardTitle } from "@/components/ui/card";
+import { FilterSearch } from "@/components/filters/filter-controls";
 import {
   Table,
   TableBody,
@@ -11,15 +12,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { QuantityInput } from "@/components/ui/quantity-input";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   ArrowRight,
-  Search,
   Trash2,
   Package,
   AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  FolderOpen,
   Cable as CableIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -33,6 +34,10 @@ import {
 } from "../actions";
 import { toast } from "sonner";
 import { cn, formatCurrency } from "@/lib/utils";
+import { cableSpecLabel } from "@/lib/labels";
+import { groupItemsByCategory } from "@/lib/category-tree";
+import { HorizontalSplit } from "@/components/ui/horizontal-split";
+import { QtyStepper } from "@/components/project/group-table";
 import type { Cable, Category, Device } from "@prisma/client";
 import { toastError } from "@/lib/toast";
 
@@ -60,12 +65,19 @@ interface Props {
   cableItems: CableItemVM[];
   allDevices: DeviceVM[];
   allCables: CableVM[];
+  categories: Category[];
   /** Pro Gerät: aktuelle Gesamt-Allokation (Σ PU.stock × item.qty) und Bestand */
   allocationByDeviceId: Record<string, { total: number; stock: number }>;
   /** Analog für Kabel */
   allocationByCableId: Record<string, { total: number; stock: number }>;
 }
 
+/**
+ * Inhalt einer Packeinheit — im selben Layout wie die Material-Seite eines
+ * Projekts: links der Katalog (Kategorie-Ordner + Kabel-Ordner, Pfeil fügt
+ * hinzu), rechts EINE durchgehende Tabelle mit Geräten und Kabeln. Gruppen
+ * gibt es hier nicht.
+ */
 export function ItemsManager({
   packUnitId,
   stockQuantity,
@@ -73,512 +85,504 @@ export function ItemsManager({
   cableItems,
   allDevices,
   allCables,
+  categories,
   allocationByDeviceId,
   allocationByCableId,
 }: Props) {
   const [pending, startTransition] = useTransition();
-  const [deviceSearch, setDeviceSearch] = useState("");
-  const [cableSearch, setCableSearch] = useState("");
+  const [search, setSearch] = useState("");
+  const [collapsedCats, setCollapsedCats] = useState<Set<string>>(new Set());
 
-  // ----- Devices -----
+  function toggleCat(key: string) {
+    setCollapsedCats((prev) => {
+      const s = new Set(prev);
+      if (s.has(key)) s.delete(key);
+      else s.add(key);
+      return s;
+    });
+  }
+
+  // Bereits enthaltene Typen fehlen im Katalog: erneutes Hinzufügen würde die
+  // Menge auf 1 zurücksetzen — die Menge wird rechts in der Tabelle geändert.
+  const q = search.toLowerCase();
   const usedDeviceIds = new Set(items.map((it) => it.deviceId));
   const availableDevices = allDevices
     .filter((d) => !usedDeviceIds.has(d.id))
-    .filter((d) => {
-      if (!deviceSearch) return true;
-      const q = deviceSearch.toLowerCase();
-      return (
+    .filter(
+      (d) =>
+        !q ||
         d.name.toLowerCase().includes(q) ||
         (d.manufacturer ?? "").toLowerCase().includes(q) ||
-        (d.model ?? "").toLowerCase().includes(q)
-      );
-    });
-
-  function handleAddDevice(deviceId: string) {
-    startTransition(async () => {
-      try {
-        await addItemToPackUnit(packUnitId, { deviceId, quantity: 1 });
-        toast.success("Gerät hinzugefügt");
-      } catch (e) {
-        toastError(e, "Anlegen");
-      }
-    });
-  }
-  function handleDeviceQty(itemId: string, q: number) {
-    if (q < 1) return;
-    startTransition(async () => {
-      try {
-        await updateItemQuantity(itemId, q);
-      } catch (e) {
-        toastError(e, "Speichern");
-      }
-    });
-  }
-  function handleRemoveDevice(itemId: string) {
-    startTransition(async () => {
-      try {
-        await removeItemFromPackUnit(itemId);
-        toast.success("Gerät entfernt");
-      } catch (e) {
-        toastError(e, "Löschen");
-      }
-    });
-  }
-
-  // ----- Cables -----
+        (d.model ?? "").toLowerCase().includes(q) ||
+        (d.description ?? "").toLowerCase().includes(q)
+    );
   const usedCableIds = new Set(cableItems.map((it) => it.cableId));
   const availableCables = allCables
     .filter((c) => !usedCableIds.has(c.id))
-    .filter((c) => {
-      if (!cableSearch) return true;
-      const q = cableSearch.toLowerCase();
-      return (
+    .filter(
+      (c) =>
+        !q ||
         c.name.toLowerCase().includes(q) ||
         (c.cableType ?? "").toLowerCase().includes(q) ||
         (c.connectorA ?? "").toLowerCase().includes(q) ||
-        (c.connectorB ?? "").toLowerCase().includes(q)
-      );
-    });
+        (c.connectorB ?? "").toLowerCase().includes(q) ||
+        (c.description ?? "").toLowerCase().includes(q)
+    );
 
-  function handleAddCable(cableId: string) {
+  function run(fn: () => Promise<unknown>, action: string, success?: string) {
     startTransition(async () => {
       try {
-        await addCableToPackUnit(packUnitId, { cableId, quantity: 1 });
-        toast.success("Kabel hinzugefügt");
+        await fn();
+        if (success) toast.success(success);
       } catch (e) {
-        toastError(e, "Anlegen");
+        toastError(e, action);
       }
     });
   }
-  function handleCableQty(itemId: string, q: number) {
-    if (q < 1) return;
-    startTransition(async () => {
-      try {
-        await updateCableItemQuantity(itemId, q);
-      } catch (e) {
-        toastError(e, "Speichern");
-      }
-    });
-  }
-  function handleRemoveCable(itemId: string) {
-    startTransition(async () => {
-      try {
-        await removeCableFromPackUnit(itemId);
-        toast.success("Kabel entfernt");
-      } catch (e) {
-        toastError(e, "Löschen");
-      }
-    });
+
+  const handleAddDevice = (deviceId: string) =>
+    run(() => addItemToPackUnit(packUnitId, { deviceId, quantity: 1 }), "Anlegen", "Gerät hinzugefügt");
+  const handleDeviceQty = (itemId: string, v: number) =>
+    v >= 1 && run(() => updateItemQuantity(itemId, v), "Speichern");
+  const handleRemoveDevice = (itemId: string) =>
+    run(() => removeItemFromPackUnit(itemId), "Löschen", "Gerät entfernt");
+  const handleAddCable = (cableId: string) =>
+    run(() => addCableToPackUnit(packUnitId, { cableId, quantity: 1 }), "Anlegen", "Kabel hinzugefügt");
+  const handleCableQty = (itemId: string, v: number) =>
+    v >= 1 && run(() => updateCableItemQuantity(itemId, v), "Speichern");
+  const handleRemoveCable = (itemId: string) =>
+    run(() => removeCableFromPackUnit(itemId), "Löschen", "Kabel entfernt");
+
+  const isOverDevice = (deviceId: string) => {
+    const a = allocationByDeviceId[deviceId];
+    return !!a && a.total > a.stock;
+  };
+  const isOverCable = (cableId: string) => {
+    const a = allocationByCableId[cableId];
+    return !!a && a.total > a.stock;
+  };
+  const overCount =
+    items.filter((it) => isOverDevice(it.deviceId)).length +
+    cableItems.filter((it) => isOverCable(it.cableId)).length;
+
+  const showTotal = stockQuantity > 1;
+  const colSpanAll = showTotal ? 6 : 5;
+  const pieces = items.reduce((s, it) => s + it.quantity, 0);
+  const dailyTotal = items.reduce(
+    (s, it) => s + Number(it.device.dailyRate) * it.quantity,
+    0
+  );
+
+  /** „x / y Bestand belegt" unter dem Namen — rot bei Überbelegung. */
+  function allocationLine(alloc: { total: number; stock: number } | undefined) {
+    if (!alloc) return null;
+    const over = alloc.total > alloc.stock;
+    return (
+      <div
+        className={cn(
+          "mt-0.5 text-[11px]",
+          over ? "font-semibold text-destructive" : "text-muted-foreground"
+        )}
+      >
+        {over && <AlertTriangle className="mr-0.5 inline h-3 w-3" />}
+        {alloc.total} / {alloc.stock} Bestand belegt
+      </div>
+    );
   }
 
   return (
-    <Tabs defaultValue="devices" className="space-y-4">
-      <TabsList>
-        <TabsTrigger value="devices">
-          <Package className="h-4 w-4" /> Geräte
-          <span className="ml-1 text-muted-foreground">({items.length})</span>
-        </TabsTrigger>
-        <TabsTrigger value="cables">
-          <CableIcon className="h-4 w-4" /> Kabel
-          <span className="ml-1 text-muted-foreground">({cableItems.length})</span>
-        </TabsTrigger>
-      </TabsList>
-
-      <TabsContent value="devices" className="mt-0">
-      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2">
-              <Package className="h-4 w-4" /> Verfügbare Geräte-Typen
-            </CardTitle>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Suche…"
-                value={deviceSearch}
-                onChange={(e) => setDeviceSearch(e.target.value)}
-                className="h-9 pl-8"
-              />
-            </div>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="max-h-[400px] overflow-y-auto">
-              {availableDevices.length === 0 && (
-                <p className="px-4 py-8 text-center text-xs text-muted-foreground">
-                  {allDevices.length === 0
-                    ? "Noch keine Geräte angelegt"
-                    : "Alle passenden bereits in dieser Packeinheit"}
-                </p>
-              )}
-              <ul className="divide-y">
-                {availableDevices.map((d) => {
-                  const alloc = allocationByDeviceId[d.id];
-                  const allocTotal = alloc?.total ?? 0;
-                  const free = d.stockQuantity - allocTotal;
-                  return (
-                    <li
-                      key={d.id}
-                      className="group flex items-center gap-2 px-3 py-2 hover:bg-accent/40"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <div className="truncate text-sm font-medium">{d.name}</div>
-                        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
-                          {d.description?.trim() && (
-                            <>
-                              <span className="truncate">{d.description}</span>
-                              <span>·</span>
-                            </>
+    <Card className="flex flex-col lg:h-[calc(100vh-80px)] lg:overflow-hidden">
+      <CardContent className="flex min-h-0 flex-1 flex-col p-4">
+        <HorizontalSplit
+          storageKey="devo:material-split"
+          mobileLeftLabel="Katalog"
+          defaultLeftPx={360}
+          minLeftPx={280}
+          minRightPx={520}
+          className="lg:min-h-0 lg:flex-1 lg:items-stretch"
+          leftClassName="lg:flex lg:flex-col lg:min-h-0"
+          rightClassName="lg:flex lg:flex-col lg:min-h-0"
+          left={
+            <div className="flex flex-col lg:min-h-0 lg:flex-1">
+              <div className="space-y-3 pb-3">
+                <CardTitle className="flex items-center gap-2">
+                  <Package className="h-4 w-4" /> Katalog
+                </CardTitle>
+                <FilterSearch
+                  grow
+                  value={search}
+                  onChange={setSearch}
+                  placeholder="Gerät oder Kabel suchen…"
+                />
+              </div>
+              <div className="rounded-lg border lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+                <div className="flex items-center gap-2 border-b bg-muted/40 px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                  <span className="flex-1">Bezeichnung</span>
+                  <span className="w-10 text-right">Frei</span>
+                  <span className="w-7" />
+                </div>
+                {availableDevices.length === 0 && availableCables.length === 0 ? (
+                  <p className="px-3 py-8 text-center text-xs text-muted-foreground">
+                    {allDevices.length === 0 && allCables.length === 0
+                      ? "Noch keine Geräte oder Kabel angelegt"
+                      : "Keine Treffer"}
+                  </p>
+                ) : (
+                  <ul className="divide-y">
+                    {groupItemsByCategory(availableDevices, categories).map((catGroup) => {
+                      if (catGroup.ancestorKeys.some((k) => collapsedCats.has(k))) {
+                        return null;
+                      }
+                      const isCollapsed = collapsedCats.has(catGroup.key);
+                      return (
+                        <li key={catGroup.key}>
+                          <button
+                            type="button"
+                            className="flex w-full items-center gap-1.5 bg-muted/50 px-3 py-2 text-left text-xs font-semibold hover:bg-muted"
+                            onClick={() => toggleCat(catGroup.key)}
+                            style={{ paddingLeft: `${0.75 + catGroup.depth * 1.5}rem` }}
+                          >
+                            {isCollapsed ? (
+                              <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                            )}
+                            {isCollapsed ? (
+                              <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            ) : (
+                              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            )}
+                            <span className="flex-1 truncate">{catGroup.name}</span>
+                            {catGroup.items.length > 0 && (
+                              <span className="shrink-0 font-normal text-muted-foreground">
+                                {catGroup.items.length}
+                              </span>
+                            )}
+                          </button>
+                          {!isCollapsed && (
+                            <ul className="divide-y">
+                              {catGroup.items.map((d) => {
+                                const free =
+                                  d.stockQuantity - (allocationByDeviceId[d.id]?.total ?? 0);
+                                return (
+                                  <li
+                                    key={d.id}
+                                    className="group flex items-center gap-2 py-1 pr-2 hover:bg-accent/40"
+                                    style={{ paddingLeft: `${1.25 + catGroup.depth * 1.25}rem` }}
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <div className="truncate text-sm font-medium">{d.name}</div>
+                                    </div>
+                                    <span
+                                      className={cn(
+                                        "num shrink-0 text-[11px]",
+                                        free <= 0
+                                          ? "font-semibold text-destructive"
+                                          : "text-muted-foreground"
+                                      )}
+                                    >
+                                      {free}
+                                    </span>
+                                    <Button
+                                      variant="ghost"
+                                      size="iconXs"
+                                      className="shrink-0 opacity-60 group-hover:opacity-100"
+                                      disabled={pending}
+                                      onClick={() => handleAddDevice(d.id)}
+                                      title="Zur Packeinheit hinzufügen"
+                                    >
+                                      <ArrowRight className="h-4 w-4" />
+                                    </Button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
                           )}
-                          <span className={cn(free <= 0 && "text-destructive font-semibold")}>
-                            {free} frei / {d.stockQuantity}
-                          </span>
-                          <span>·</span>
-                          <span>{formatCurrency(Number(d.dailyRate))}/T</span>
-                        </div>
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="iconSm"
-                        className="shrink-0 opacity-60 group-hover:opacity-100"
-                        disabled={pending}
-                        onClick={() => handleAddDevice(d.id)}
-                        title="Zur Packeinheit hinzufügen"
-                      >
-                        <ArrowRight className="h-4 w-4" />
-                      </Button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          </CardContent>
-        </Card>
+                        </li>
+                      );
+                    })}
 
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              Geräte in dieser Packeinheit ({items.length} Typen)
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {(() => {
-              const over = items.filter((it) => {
-                const a = allocationByDeviceId[it.deviceId];
-                return a && a.total > a.stock;
-              });
-              if (over.length === 0) return null;
-              return (
-                <div className="mb-4 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
+                    {/* Kabel — eigener Ordner am Ende des Katalogs */}
+                    <li key="__cables__">
+                      <button
+                        type="button"
+                        className="flex w-full items-center gap-1.5 bg-muted/50 px-3 py-2 text-left text-xs font-semibold hover:bg-muted"
+                        onClick={() => toggleCat("__cables__")}
+                      >
+                        {collapsedCats.has("__cables__") ? (
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                        )}
+                        <CableIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <span className="flex-1 truncate">Kabel</span>
+                        {availableCables.length > 0 && (
+                          <span className="shrink-0 font-normal text-muted-foreground">
+                            {availableCables.length}
+                          </span>
+                        )}
+                      </button>
+                      {!collapsedCats.has("__cables__") && (
+                        <ul className="divide-y">
+                          {availableCables.length === 0 && (
+                            <li className="px-6 py-2 text-xs text-muted-foreground">
+                              {allCables.length === 0 ? "Noch keine Kabel angelegt" : "Keine Treffer"}
+                            </li>
+                          )}
+                          {availableCables.map((c) => {
+                            const free =
+                              c.stockQuantity - (allocationByCableId[c.id]?.total ?? 0);
+                            return (
+                              <li
+                                key={c.id}
+                                className="group flex items-center gap-2 py-1 pl-6 pr-2 hover:bg-accent/40"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate text-sm font-medium">{c.name}</div>
+                                  {(c.cableType || c.lengthMeters != null) && (
+                                    <div className="truncate text-[11px] text-muted-foreground">
+                                      {[
+                                        c.cableType,
+                                        c.lengthMeters != null ? `${Number(c.lengthMeters)} m` : null,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(" · ")}
+                                    </div>
+                                  )}
+                                </div>
+                                <span
+                                  className={cn(
+                                    "num shrink-0 text-[11px]",
+                                    free <= 0
+                                      ? "font-semibold text-destructive"
+                                      : "text-muted-foreground"
+                                  )}
+                                >
+                                  {free}
+                                </span>
+                                <Button
+                                  variant="ghost"
+                                  size="iconXs"
+                                  className="shrink-0 opacity-60 group-hover:opacity-100"
+                                  disabled={pending}
+                                  onClick={() => handleAddCable(c.id)}
+                                  title="Zur Packeinheit hinzufügen"
+                                >
+                                  <ArrowRight className="h-4 w-4" />
+                                </Button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </li>
+                  </ul>
+                )}
+              </div>
+            </div>
+          }
+          right={
+            <div className="flex flex-col lg:min-h-0 lg:flex-1">
+              <div className="mb-2 flex min-h-[30px] flex-wrap items-center gap-2 px-0.5">
+                <div className="text-xs text-muted-foreground">
+                  <span className="font-bold text-foreground">{pieces} Stück</span> pro
+                  Packeinheit
+                  {cableItems.length > 0 && <> · {cableItems.length} Kabeltypen</>}
+                </div>
+              </div>
+
+              {overCount > 0 && (
+                <div className="mb-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
                   <div className="flex items-center gap-2 font-medium text-destructive">
                     <AlertTriangle className="h-4 w-4" />
-                    Überbelegung: {over.length} Gerät
-                    {over.length === 1 ? "" : "e"} überbucht
+                    Überbelegung: {overCount} {overCount === 1 ? "Position" : "Positionen"} überbucht
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">
-                    Der Gesamtbedarf (alle Packeinheiten × deren Lagerbestand) übersteigt
-                    den vorhandenen Gerätebestand. Reduziere die Anzahl pro Case, den
-                    Lagerbestand dieser Packeinheit, oder erhöhe den Geräte-Bestand.
+                    Der Gesamtbedarf (alle Packeinheiten × deren Lagerbestand) übersteigt den
+                    vorhandenen Bestand. Reduziere die Anzahl pro Case, den Lagerbestand dieser
+                    Packeinheit, oder erhöhe den Geräte- bzw. Kabel-Bestand.
                   </div>
                 </div>
-              );
-            })()}
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Bezeichnung</TableHead>
-                  <TableHead className="text-right">Stück pro Packeinheit</TableHead>
-                  {stockQuantity > 1 && (
-                    <TableHead className="text-right">Gesamt (× {stockQuantity})</TableHead>
-                  )}
-                  <TableHead className="text-right">€ / Tag (gesamt)</TableHead>
-                  <TableHead></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.length === 0 && (
-                  <TableRow>
-                    <TableCell
-                      colSpan={stockQuantity > 1 ? 5 : 4}
-                      className="text-center text-muted-foreground py-8"
-                    >
-                      <Package className="mx-auto mb-2 h-8 w-8 opacity-30" />
-                      Noch keine Geräte in dieser Packeinheit
-                      <div className="mt-1 text-xs">
-                        Wähle links Geräte aus und klicke auf den Pfeil.
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )}
-                {items.map((it) => {
-                  const alloc = allocationByDeviceId[it.deviceId];
-                  const isOver = alloc && alloc.total > alloc.stock;
-                  return (
-                    <TableRow
-                      key={it.id}
-                      className={cn(
-                        isOver &&
-                          "bg-destructive-subtle/70 hover:bg-destructive-subtle"
+              )}
+
+              {/* EINE durchgehende Tabelle: Geräte und Kabel. */}
+              <div className="flex min-h-0 flex-col overflow-hidden rounded-lg border bg-card lg:flex-1">
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  <Table density="dense">
+                    <TableHeader>
+                      <TableRow className="hover:bg-secondary">
+                        <TableHead>Gerät / Kabel</TableHead>
+                        <TableHead className="w-[110px] text-center">Anzahl</TableHead>
+                        {showTotal && (
+                          <TableHead className="w-[96px] text-right">
+                            Gesamt (× {stockQuantity})
+                          </TableHead>
+                        )}
+                        <TableHead className="w-[96px] text-right">€ / Tag</TableHead>
+                        <TableHead className="w-[110px] text-right">Summe</TableHead>
+                        <TableHead className="w-[60px]"></TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {items.length === 0 && cableItems.length === 0 && (
+                        <TableRow>
+                          <TableCell
+                            colSpan={colSpanAll}
+                            className="py-12 text-center text-sm text-muted-foreground"
+                          >
+                            Noch nichts in dieser Packeinheit — Gerät oder Kabel im Katalog
+                            anklicken (Pfeil-Button).
+                          </TableCell>
+                        </TableRow>
                       )}
-                    >
-                      <TableCell>
-                        <Link href={`/devices/${it.device.id}`} className="hover:underline">
-                          <div className="font-medium">{it.device.name}</div>
-                          {it.device.description?.trim() && (
-                            <div className="text-xs text-muted-foreground">
-                              {it.device.description}
-                            </div>
-                          )}
-                        </Link>
-                        {alloc && (
-                          <div
+
+                      {items.map((it) => {
+                        const over = isOverDevice(it.deviceId);
+                        const rate = Number(it.device.dailyRate);
+                        const make = [it.device.manufacturer, it.device.model]
+                          .filter(Boolean)
+                          .join(" ");
+                        const showMake =
+                          make && make.toLowerCase() !== it.device.name.toLowerCase();
+                        return (
+                          <TableRow
+                            key={it.id}
                             className={cn(
-                              "mt-0.5 text-[10px]",
-                              isOver
-                                ? "font-semibold text-destructive"
-                                : "text-muted-foreground"
+                              over && "bg-destructive-subtle/70 hover:bg-destructive-subtle"
                             )}
                           >
-                            {isOver && <AlertTriangle className="inline h-3 w-3 mr-0.5" />}
-                            {alloc.total} / {alloc.stock} Bestand belegt
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <QuantityInput
-                          min={1}
-                          value={it.quantity}
-                          onChange={(v) => handleDeviceQty(it.id, v)}
-                          disabled={pending}
-                          className={cn(
-                            "h-8 w-16 num ml-auto text-right",
-                            isOver && "border-destructive focus-visible:ring-destructive"
-                          )}
-                        />
-                      </TableCell>
-                      {stockQuantity > 1 && (
-                        <TableCell className="num text-right">
-                          {it.quantity * stockQuantity}
-                        </TableCell>
-                      )}
-                      <TableCell className="num text-right">
-                        {formatCurrency(Number(it.device.dailyRate) * it.quantity)}
-                      </TableCell>
-                      <TableCell>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleRemoveDevice(it.id)}
-                          disabled={pending}
-                          title="Aus Packeinheit entfernen"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      </div>
+                            <TableCell>
+                              <Link
+                                href={`/devices/${it.device.id}`}
+                                className={cn(
+                                  "block truncate font-medium hover:underline",
+                                  over && "text-destructive"
+                                )}
+                              >
+                                {it.device.name}
+                              </Link>
+                              {showMake && (
+                                <div className="truncate text-[11px] text-muted-foreground">
+                                  {make}
+                                </div>
+                              )}
+                              {it.device.description?.trim() && (
+                                <div className="truncate text-[11px] text-muted-foreground">
+                                  {it.device.description}
+                                </div>
+                              )}
+                              {allocationLine(allocationByDeviceId[it.deviceId])}
+                            </TableCell>
+                            <TableCell className="text-center">
+                              <QtyStepper
+                                value={it.quantity}
+                                onChange={(v) => handleDeviceQty(it.id, v)}
+                                disabled={pending}
+                                invalid={over}
+                              />
+                            </TableCell>
+                            {showTotal && (
+                              <TableCell className="num text-right text-sm">
+                                {it.quantity * stockQuantity}
+                              </TableCell>
+                            )}
+                            <TableCell className="num text-right text-sm">
+                              {formatCurrency(rate)}
+                            </TableCell>
+                            <TableCell className="num text-right text-sm font-medium">
+                              {formatCurrency(rate * it.quantity)}
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center justify-end gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="iconXs"
+                                  onClick={() => handleRemoveDevice(it.id)}
+                                  disabled={pending}
+                                  title="Aus Packeinheit entfernen"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
 
-      </TabsContent>
-
-      <TabsContent value="cables" className="mt-0">
-      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2">
-              <CableIcon className="h-4 w-4" /> Verfügbare Kabel-Typen
-            </CardTitle>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Suche…"
-                value={cableSearch}
-                onChange={(e) => setCableSearch(e.target.value)}
-                className="h-9 pl-8"
-              />
-            </div>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="max-h-[400px] overflow-y-auto">
-              {availableCables.length === 0 && (
-                <p className="px-4 py-8 text-center text-xs text-muted-foreground">
-                  {allCables.length === 0
-                    ? "Noch keine Kabel angelegt"
-                    : "Alle passenden bereits in dieser Packeinheit"}
-                </p>
-              )}
-              <ul className="divide-y">
-                {availableCables.map((c) => {
-                  const alloc = allocationByCableId[c.id];
-                  const allocTotal = alloc?.total ?? 0;
-                  const free = c.stockQuantity - allocTotal;
-                  return (
-                  <li
-                    key={c.id}
-                    className="group flex items-center gap-2 px-3 py-2 hover:bg-accent/40"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="truncate text-sm font-medium">{c.name}</div>
-                      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
-                        {c.cableType && (
-                          <>
-                            <span>{c.cableType}</span>
-                            <span>·</span>
-                          </>
-                        )}
-                        <span className={cn(free <= 0 && "text-destructive font-semibold")}>
-                          {free} frei / {c.stockQuantity}
-                        </span>
-                      </div>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="iconSm"
-                      className="shrink-0 opacity-60 group-hover:opacity-100"
-                      disabled={pending}
-                      onClick={() => handleAddCable(c.id)}
-                      title="Zur Packeinheit hinzufügen"
-                    >
-                      <ArrowRight className="h-4 w-4" />
-                    </Button>
-                  </li>
-                  );
-                })}
-              </ul>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              Kabel in dieser Packeinheit ({cableItems.length} Typen)
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {(() => {
-              const over = cableItems.filter((it) => {
-                const a = allocationByCableId[it.cableId];
-                return a && a.total > a.stock;
-              });
-              if (over.length === 0) return null;
-              return (
-                <div className="mb-4 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
-                  <div className="flex items-center gap-2 font-medium text-destructive">
-                    <AlertTriangle className="h-4 w-4" />
-                    Überbelegung: {over.length} Kabel
-                    {over.length === 1 ? "" : "-Typ"} überbucht
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    Der Gesamtbedarf (alle Packeinheiten × deren Lagerbestand) übersteigt
-                    den vorhandenen Kabel-Bestand. Reduziere die Anzahl pro Case, den
-                    Lagerbestand dieser Packeinheit, oder erhöhe den Kabel-Bestand.
-                  </div>
+                      {cableItems.map((it) => {
+                        const over = isOverCable(it.cableId);
+                        const spec = [it.cable.cableType, cableSpecLabel(it.cable)]
+                          .filter(Boolean)
+                          .join(" · ");
+                        return (
+                          <TableRow
+                            key={it.id}
+                            className={cn(
+                              over && "bg-destructive-subtle/70 hover:bg-destructive-subtle"
+                            )}
+                          >
+                            <TableCell>
+                              <Link
+                                href={`/material/cables/${it.cable.id}`}
+                                className={cn(
+                                  "block truncate font-medium hover:underline",
+                                  over && "text-destructive"
+                                )}
+                              >
+                                {it.cable.name}
+                              </Link>
+                              {spec && (
+                                <div className="truncate text-[11px] text-muted-foreground">
+                                  {spec}
+                                </div>
+                              )}
+                              {allocationLine(allocationByCableId[it.cableId])}
+                            </TableCell>
+                            <TableCell className="text-center">
+                              <QtyStepper
+                                value={it.quantity}
+                                onChange={(v) => handleCableQty(it.id, v)}
+                                disabled={pending}
+                                invalid={over}
+                              />
+                            </TableCell>
+                            {showTotal && (
+                              <TableCell className="num text-right text-sm">
+                                {it.quantity * stockQuantity}
+                              </TableCell>
+                            )}
+                            <TableCell className="text-right text-xs text-muted-foreground">—</TableCell>
+                            <TableCell className="text-right text-xs text-muted-foreground">—</TableCell>
+                            <TableCell>
+                              <div className="flex items-center justify-end gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="iconXs"
+                                  onClick={() => handleRemoveCable(it.id)}
+                                  disabled={pending}
+                                  title="Aus Packeinheit entfernen"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
                 </div>
-              );
-            })()}
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Bezeichnung</TableHead>
-                  <TableHead className="text-right">Stück pro Packeinheit</TableHead>
-                  {stockQuantity > 1 && (
-                    <TableHead className="text-right">Gesamt (× {stockQuantity})</TableHead>
-                  )}
-                  <TableHead></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {cableItems.length === 0 && (
-                  <TableRow>
-                    <TableCell
-                      colSpan={stockQuantity > 1 ? 4 : 3}
-                      className="text-center text-muted-foreground py-8"
-                    >
-                      <CableIcon className="mx-auto mb-2 h-8 w-8 opacity-30" />
-                      Noch keine Kabel in dieser Packeinheit
-                      <div className="mt-1 text-xs">
-                        Wähle links Kabel aus und klicke auf den Pfeil.
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )}
-                {cableItems.map((it) => {
-                  const alloc = allocationByCableId[it.cableId];
-                  const isOver = alloc && alloc.total > alloc.stock;
-                  return (
-                  <TableRow
-                    key={it.id}
-                    className={cn(
-                      isOver &&
-                        "bg-destructive-subtle/70 hover:bg-destructive-subtle"
-                    )}
-                  >
-                    <TableCell>
-                      <div className="font-medium">{it.cable.name}</div>
-                      {it.cable.cableType && (
-                        <div className="text-xs text-muted-foreground">
-                          {it.cable.cableType}
-                          {it.cable.lengthMeters
-                            ? ` · ${Number(it.cable.lengthMeters)} m`
-                            : ""}
-                        </div>
-                      )}
-                      {alloc && (
-                        <div
-                          className={cn(
-                            "mt-0.5 text-[10px]",
-                            isOver
-                              ? "font-semibold text-destructive"
-                              : "text-muted-foreground"
-                          )}
-                        >
-                          {isOver && <AlertTriangle className="inline h-3 w-3 mr-0.5" />}
-                          {alloc.total} / {alloc.stock} Bestand belegt
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <QuantityInput
-                        min={1}
-                        value={it.quantity}
-                        onChange={(v) => handleCableQty(it.id, v)}
-                        disabled={pending}
-                        className={cn(
-                          "h-8 w-16 num ml-auto text-right",
-                          isOver && "border-destructive focus-visible:ring-destructive"
-                        )}
-                      />
-                    </TableCell>
-                    {stockQuantity > 1 && (
-                      <TableCell className="num text-right">
-                        {it.quantity * stockQuantity}
-                      </TableCell>
-                    )}
-                    <TableCell>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => handleRemoveCable(it.id)}
-                        disabled={pending}
-                        title="Aus Packeinheit entfernen"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      </div>
-      </TabsContent>
-    </Tabs>
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t bg-secondary px-4 py-2.5 text-xs text-muted-foreground">
+                  <span>€ / Tag pro Packeinheit</span>
+                  <span className="font-mono text-sm font-extrabold text-primary">
+                    {formatCurrency(dailyTotal)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          }
+        />
+      </CardContent>
+    </Card>
   );
 }
