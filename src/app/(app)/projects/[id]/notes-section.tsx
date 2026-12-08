@@ -293,6 +293,32 @@ function NoteDialog({
   const [title, setTitle] = useState(note?.title ?? "");
   const [content, setContent] = useState(note?.content ?? "");
   const [pending, startTransition] = useTransition();
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  // Ungespeicherte Änderungen? Dann schließt weder ein Klick neben das
+  // Fenster noch Esc/X/Abbrechen den Dialog stillschweigend — es kommt erst
+  // eine Rückfrage, damit kein Text versehentlich verloren geht.
+  const isDirty =
+    title.trim() !== (note?.title ?? "").trim() ||
+    content.trim() !== (note?.content ?? "").trim();
+
+  function requestOpenChange(next: boolean) {
+    if (next || pending || !isDirty) {
+      onOpenChange(next);
+      return;
+    }
+    setConfirmDiscard(true);
+  }
+
+  // Auch beim Schließen/Neuladen des Tabs warnen, solange etwas offen ist.
+  useEffect(() => {
+    if (!open || !isDirty) return;
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      e.preventDefault();
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [open, isDirty]);
 
   // Felder beim Öffnen oder Wechsel des Edit-Targets resetten
   useEffect(() => {
@@ -333,79 +359,94 @@ function NoteDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl">
-        <DialogHeader>
-          <DialogTitle>{note ? "Notiz bearbeiten" : "Notiz anlegen"}</DialogTitle>
-          <DialogDescription>
-            Text wird direkt formatiert angezeigt — inklusive Tabellen und
-            Aufgaben zum Abhaken.
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <Dialog open={open} onOpenChange={requestOpenChange}>
+        <DialogContent size="xl">
+          <DialogHeader>
+            <DialogTitle>{note ? "Notiz bearbeiten" : "Notiz anlegen"}</DialogTitle>
+            <DialogDescription>
+              Text wird direkt formatiert angezeigt — inklusive Tabellen und
+              Aufgaben zum Abhaken.
+            </DialogDescription>
+          </DialogHeader>
 
-        {/* Das Formular übernimmt die Flex-Spalte des Dialogs, damit der
-            Editor scrollt und der Footer stehen bleibt. */}
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col gap-4">
-          <DialogBody className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="note-title">Titel</Label>
-              <Input
-                id="note-title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                maxLength={200}
-                autoFocus
-                required
-              />
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5">
-                <Label>Beschreibung</Label>
-                <InfoHint
-                  text={
-                    <>
-                      Formatierung über die Leiste oder per Tastatur:{" "}
-                      <code># </code> Überschrift · <code>- </code> Liste ·{" "}
-                      <code>1. </code> Nummerierung · <code>&gt; </code> Zitat ·{" "}
-                      <code>**fett**</code> · <code>*kursiv*</code>. Aufgaben und
-                      Tabellen legst du über die Leiste an; in der Tabelle
-                      wechselt <code>Tab</code> zur nächsten Zelle.
-                      <br />
-                      In einer Aufgabe weist <code>@Name</code> sie einem
-                      Benutzer zu und <code>!20.08.2026</code> setzt eine Frist —
-                      beides landet auf der Seite „Aufgaben“.
-                    </>
-                  }
+          {/* Das Formular übernimmt die Flex-Spalte des Dialogs, damit der
+              Editor scrollt und der Footer stehen bleibt. */}
+          <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col gap-4">
+            <DialogBody className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="note-title">Titel</Label>
+                <Input
+                  id="note-title"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  maxLength={200}
+                  autoFocus
+                  required
                 />
               </div>
-              <MarkdownEditor
-                value={content}
-                onChange={setContent}
-                label="Beschreibung"
-                people={people}
-                disabled={pending}
-                placeholder="Notiz schreiben…"
-              />
-            </div>
-          </DialogBody>
 
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={pending}
-            >
-              Abbrechen
-            </Button>
-            <Button type="submit" disabled={pending}>
-              {pending && <Loader2 className="h-4 w-4 animate-spin" />}
-              {note ? "Speichern" : "Anlegen"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <Label>Beschreibung</Label>
+                  <InfoHint
+                    text={
+                      <>
+                        Formatierung über die Leiste oder per Tastatur:{" "}
+                        <code># </code> Überschrift · <code>- </code> Liste ·{" "}
+                        <code>1. </code> Nummerierung · <code>&gt; </code> Zitat ·{" "}
+                        <code>**fett**</code> · <code>*kursiv*</code>. Aufgaben und
+                        Tabellen legst du über die Leiste an; in der Tabelle
+                        wechselt <code>Tab</code> zur nächsten Zelle.
+                        <br />
+                        In einer Aufgabe weist <code>@Name</code> sie einem
+                        Benutzer zu und <code>!20.08.2026</code> setzt eine Frist —
+                        beides landet auf der Seite „Aufgaben“.
+                      </>
+                    }
+                  />
+                </div>
+                <MarkdownEditor
+                  value={content}
+                  onChange={setContent}
+                  label="Beschreibung"
+                  people={people}
+                  disabled={pending}
+                  placeholder="Notiz schreiben…"
+                />
+              </div>
+            </DialogBody>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => requestOpenChange(false)}
+                disabled={pending}
+              >
+                Abbrechen
+              </Button>
+              <Button type="submit" disabled={pending}>
+                {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+                {note ? "Speichern" : "Anlegen"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={confirmDiscard}
+        onOpenChange={setConfirmDiscard}
+        title="Änderungen verwerfen?"
+        description="Die Notiz hat ungespeicherte Änderungen. Wenn du jetzt schließt, gehen sie verloren."
+        cancelLabel="Weiter bearbeiten"
+        confirmLabel="Verwerfen"
+        onConfirm={() => {
+          setConfirmDiscard(false);
+          onOpenChange(false);
+        }}
+      />
+    </>
   );
 }
