@@ -381,6 +381,10 @@ export interface SendDocumentEmailParams {
    * Nutzer landen statt bei der Service-Absenderadresse (EMAIL_FROM).
    */
   senderEmail: string;
+  /** Sichtbare Kopie (CC) — zusätzliche Empfänger aus dem Sende-Dialog. */
+  cc?: string[];
+  /** Verdeckte Kopie (BCC) — zusätzlich zur automatischen Kopie an den Nutzer. */
+  bcc?: string[];
   subject: string;
   /** Freitext aus dem Sende-Dialog, bereits Platzhalter-ersetzt. */
   bodyText: string;
@@ -430,7 +434,8 @@ export async function sendDocumentEmail(
     const result = await resend.emails.send({
       from,
       to: params.to,
-      bcc: params.senderEmail,
+      ...(params.cc && params.cc.length > 0 ? { cc: params.cc } : {}),
+      bcc: Array.from(new Set([params.senderEmail, ...(params.bcc ?? [])])),
       replyTo: params.senderEmail,
       subject: params.subject,
       html,

@@ -244,9 +244,15 @@ export function FinancesSection({
   const [deleteInv, setDeleteInv] = useState<FinancesInvoiceVM | null>(null);
   const [deleteQ, setDeleteQ] = useState<FinancesQuoteVM | null>(null);
   // Nach dem Erstellen eines Dokuments: Wahl zwischen Herunterladen und
-  // Per-E-Mail-Senden (siehe SendOrDownloadDialog unten).
+  // Per-E-Mail-Senden (siehe SendOrDownloadDialog unten). Aus den Listen
+  // heraus („Per E-Mail senden“) öffnet der Dialog direkt im E-Mail-Modus.
   const [sendDoc, setSendDoc] = useState<
-    { kind: SendDocKind; id: string; number: string } | null
+    {
+      kind: SendDocKind;
+      id: string;
+      number: string;
+      mode: "choose" | "email";
+    } | null
   >(null);
   const [expanded, setExpanded] = useState<Set<"MATERIAL" | "SERVICE">>(
     new Set(["MATERIAL", "SERVICE"])
@@ -805,6 +811,9 @@ export function FinancesSection({
           quotes={quotes}
           projectId={projectId}
           onDelete={(q) => setDeleteQ(q)}
+          onSend={(q) =>
+            setSendDoc({ kind: "quote", id: q.id, number: q.number, mode: "email" })
+          }
         />
       )}
 
@@ -813,6 +822,14 @@ export function FinancesSection({
           orderConfirmations={orderConfirmations}
           projectId={projectId}
           onDelete={(oc) => setDeleteOc(oc)}
+          onSend={(oc) =>
+            setSendDoc({
+              kind: "orderConfirmation",
+              id: oc.id,
+              number: oc.number,
+              mode: "email",
+            })
+          }
         />
       )}
 
@@ -830,7 +847,7 @@ export function FinancesSection({
                   <TableHead className="w-[100px]">Fällig bis</TableHead>
                   <TableHead className="w-[110px] text-right">Netto</TableHead>
                   <TableHead className="w-[110px] text-right">Brutto</TableHead>
-                  <TableHead className="w-[100px]"></TableHead>
+                  <TableHead className="w-[124px]"></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -875,6 +892,25 @@ export function FinancesSection({
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="iconXs"
+                          onClick={() =>
+                            setSendDoc({
+                              kind: "invoice",
+                              id: inv.id,
+                              number: inv.number,
+                              mode: "email",
+                            })
+                          }
+                          title={
+                            inv.emailSentAt
+                              ? "Erneut per E-Mail senden"
+                              : "Per E-Mail senden"
+                          }
+                        >
+                          <Mail className="h-3.5 w-3.5" />
+                        </Button>
                         {/* Für Rechnungen per Post / eigenem Mailprogramm:
                             setzt das Projekt auf „Abgerechnet". */}
                         <Button
@@ -928,7 +964,9 @@ export function FinancesSection({
         defaultTotal={grandTotal}
         dueDays={invoiceDueDays}
         existingInvoices={invoices}
-        onCreated={(id, number) => setSendDoc({ kind: "invoice", id, number })}
+        onCreated={(id, number) =>
+          setSendDoc({ kind: "invoice", id, number, mode: "choose" })
+        }
       />
 
       <QuoteDialog
@@ -942,7 +980,9 @@ export function FinancesSection({
         // beim Überschreiben sollen nur diese als ersetzt markiert werden, nicht
         // alte schon-überschriebene erneut anfassen.
         existingQuotes={quotes.filter((q) => !q.supersededByQuoteId)}
-        onCreated={(id, number) => setSendDoc({ kind: "quote", id, number })}
+        onCreated={(id, number) =>
+          setSendDoc({ kind: "quote", id, number, mode: "choose" })
+        }
       />
 
       <OrderConfirmationDialog
@@ -953,7 +993,7 @@ export function FinancesSection({
         defaultTotal={grandTotal}
         quotes={quotes.filter((q) => !q.supersededByQuoteId)}
         onCreated={(id, number) =>
-          setSendDoc({ kind: "orderConfirmation", id, number })
+          setSendDoc({ kind: "orderConfirmation", id, number, mode: "choose" })
         }
       />
 
@@ -963,6 +1003,7 @@ export function FinancesSection({
         kind={sendDoc?.kind ?? null}
         documentId={sendDoc?.id ?? null}
         documentNumber={sendDoc?.number ?? null}
+        initialMode={sendDoc?.mode ?? "choose"}
         projectId={projectId}
         defaultTo={customerEmail ?? ""}
         currentUserEmail={currentUserEmail}
@@ -1568,6 +1609,7 @@ function SendOrDownloadDialog({
   kind,
   documentId,
   documentNumber,
+  initialMode,
   projectId,
   defaultTo,
   currentUserEmail,
@@ -1580,6 +1622,8 @@ function SendOrDownloadDialog({
   kind: SendDocKind | null;
   documentId: string | null;
   documentNumber: string | null;
+  /** „email“ = direkt das Formular zeigen (erneuter Versand aus der Liste). */
+  initialMode: "choose" | "email";
   projectId: string;
   defaultTo: string;
   currentUserEmail: string;
@@ -1589,6 +1633,9 @@ function SendOrDownloadDialog({
 }) {
   const [mode, setMode] = useState<"choose" | "email">("choose");
   const [to, setTo] = useState("");
+  const [cc, setCc] = useState("");
+  const [bcc, setBcc] = useState("");
+  const [showCopies, setShowCopies] = useState(false);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [pending, startTransition] = useTransition();
@@ -1597,12 +1644,15 @@ function SendOrDownloadDialog({
   // (mit ersetzten Platzhaltern) vorbefüllen.
   useEffect(() => {
     if (!open) return;
-    setMode("choose");
+    setMode(initialMode);
     setTo(defaultTo);
+    setCc("");
+    setBcc("");
+    setShowCopies(false);
     setSubject(fillTemplate(subjectTemplate, templateVars));
     setBody(fillTemplate(bodyTemplate, templateVars));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, documentId]);
+  }, [open, documentId, initialMode]);
 
   if (!kind || !documentId || !documentNumber) return null;
 
@@ -1618,12 +1668,13 @@ function SendOrDownloadDialog({
     e.preventDefault();
     startTransition(async () => {
       try {
+        const copies = { cc, bcc };
         if (kind === "quote") {
-          await sendQuoteEmail(documentId!, to, subject, body);
+          await sendQuoteEmail(documentId!, to, subject, body, copies);
         } else if (kind === "orderConfirmation") {
-          await sendOrderConfirmationEmail(documentId!, to, subject, body);
+          await sendOrderConfirmationEmail(documentId!, to, subject, body, copies);
         } else {
-          await sendInvoiceEmail(documentId!, to, subject, body);
+          await sendInvoiceEmail(documentId!, to, subject, body, copies);
         }
         toast.success(`${label} ${documentNumber} per E-Mail versendet`);
         onOpenChange(false);
@@ -1677,7 +1728,38 @@ function SendOrDownloadDialog({
                 onChange={(e) => setTo(e.target.value)}
                 placeholder="kunde@beispiel.de"
               />
+              {!showCopies && (
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                  onClick={() => setShowCopies(true)}
+                >
+                  Kopie (CC) / Blindkopie (BCC) hinzufügen
+                </button>
+              )}
             </div>
+            {showCopies && (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="send-cc">Kopie (CC)</Label>
+                  <Input
+                    id="send-cc"
+                    value={cc}
+                    onChange={(e) => setCc(e.target.value)}
+                    placeholder="mehrere Adressen mit Komma trennen"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="send-bcc">Blindkopie (BCC)</Label>
+                  <Input
+                    id="send-bcc"
+                    value={bcc}
+                    onChange={(e) => setBcc(e.target.value)}
+                    placeholder="mehrere Adressen mit Komma trennen"
+                  />
+                </div>
+              </>
+            )}
             <div className="space-y-2">
               <Label htmlFor="send-subject">Betreff</Label>
               <Input
@@ -1700,10 +1782,14 @@ function SendOrDownloadDialog({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setMode("choose")}
+                onClick={() =>
+                  initialMode === "email"
+                    ? onOpenChange(false)
+                    : setMode("choose")
+                }
                 disabled={pending}
               >
-                Zurück
+                {initialMode === "email" ? "Abbrechen" : "Zurück"}
               </Button>
               <Button type="submit" disabled={pending}>
                 {pending && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -1727,10 +1813,12 @@ function QuotesCard({
   quotes,
   projectId,
   onDelete,
+  onSend,
 }: {
   quotes: FinancesQuoteVM[];
   projectId: string;
   onDelete: (q: FinancesQuoteVM) => void;
+  onSend: (q: FinancesQuoteVM) => void;
 }) {
   const [showSuperseded, setShowSuperseded] = useState(false);
   const supersededCount = quotes.filter((q) => q.supersededByQuoteId).length;
@@ -1764,7 +1852,7 @@ function QuotesCard({
               <TableHead className="w-[110px] text-right">Netto</TableHead>
               <TableHead className="w-[110px] text-right">Brutto</TableHead>
               <TableHead className="w-[120px]">Status</TableHead>
-              <TableHead className="w-[76px]"></TableHead>
+              <TableHead className="w-[100px]"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1823,6 +1911,18 @@ function QuotesCard({
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="iconXs"
+                        onClick={() => onSend(q)}
+                        title={
+                          q.emailSentAt
+                            ? "Erneut per E-Mail senden"
+                            : "Per E-Mail senden"
+                        }
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                      </Button>
                       <Button asChild variant="ghost" size="iconXs" >
                         <a
                           href={`/api/projects/${projectId}/quotes/${q.id}/pdf?download=1`}
@@ -1977,10 +2077,12 @@ function OrderConfirmationsCard({
   orderConfirmations,
   projectId,
   onDelete,
+  onSend,
 }: {
   orderConfirmations: FinancesOrderConfirmationVM[];
   projectId: string;
   onDelete: (oc: FinancesOrderConfirmationVM) => void;
+  onSend: (oc: FinancesOrderConfirmationVM) => void;
 }) {
   return (
     <Card className="overflow-hidden">
@@ -1996,7 +2098,7 @@ function OrderConfirmationsCard({
               <TableHead className="w-[140px]">Bezug</TableHead>
               <TableHead className="w-[110px] text-right">Netto</TableHead>
               <TableHead className="w-[110px] text-right">Brutto</TableHead>
-              <TableHead className="w-[76px]"></TableHead>
+              <TableHead className="w-[100px]"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -2029,6 +2131,18 @@ function OrderConfirmationsCard({
                 </TableCell>
                 <TableCell>
                   <div className="flex justify-end gap-1">
+                    <Button
+                      variant="ghost"
+                      size="iconXs"
+                      onClick={() => onSend(oc)}
+                      title={
+                        oc.emailSentAt
+                          ? "Erneut per E-Mail senden"
+                          : "Per E-Mail senden"
+                      }
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                    </Button>
                     <Button asChild variant="ghost" size="iconXs">
                       <a
                         href={`/api/projects/${projectId}/order-confirmations/${oc.id}/pdf?download=1`}

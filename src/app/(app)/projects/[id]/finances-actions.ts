@@ -557,6 +557,41 @@ export async function createReplacementQuote(
   return created;
 }
 
+/** Zusätzliche Empfänger aus dem Sende-Dialog (kommagetrennte Listen). */
+export type EmailCopies = { cc?: string; bcc?: string };
+
+const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+
+/**
+ * Zerlegt eine Adressliste („a@x.de, b@y.de; c@z.de“) in einzelne Adressen
+ * und prüft sie. Wirft mit verständlicher Meldung bei ungültigen Einträgen.
+ */
+function parseAddressList(raw: string | undefined, label: string): string[] {
+  const list = (raw ?? "")
+    .split(/[,;\s]+/)
+    .map((a) => a.trim())
+    .filter(Boolean);
+  const invalid = list.filter((a) => !EMAIL_RE.test(a));
+  if (invalid.length > 0) {
+    throw new Error(`Ungültige Adresse in ${label}: ${invalid.join(", ")}`);
+  }
+  return Array.from(new Set(list));
+}
+
+/** Prüft Empfänger + Kopien und liefert sie normalisiert zurück. */
+function parseRecipients(to: string, copies: EmailCopies) {
+  const trimmedTo = to.trim();
+  if (!trimmedTo) throw new Error("Bitte eine Empfänger-Adresse angeben");
+  if (!EMAIL_RE.test(trimmedTo)) {
+    throw new Error(`Ungültige Empfänger-Adresse: ${trimmedTo}`);
+  }
+  return {
+    trimmedTo,
+    cc: parseAddressList(copies.cc, "Kopie (CC)"),
+    bcc: parseAddressList(copies.bcc, "Blindkopie (BCC)"),
+  };
+}
+
 /**
  * Verschickt ein Angebot als PDF-Anhang per E-Mail (statt/zusätzlich zum
  * Download). Kopie geht immer an den sendenden Nutzer. Anders als die reinen
@@ -567,11 +602,11 @@ export async function sendQuoteEmail(
   quoteId: string,
   to: string,
   subject: string,
-  body: string
+  body: string,
+  copies: EmailCopies = {}
 ): Promise<{ sentAt: Date; sentTo: string }> {
   const session = await requireRole(CAN_WRITE);
-  const trimmedTo = to.trim();
-  if (!trimmedTo) throw new Error("Bitte eine Empfänger-Adresse angeben");
+  const { trimmedTo, cc, bcc } = parseRecipients(to, copies);
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
@@ -586,6 +621,8 @@ export async function sendQuoteEmail(
     kind: "quote",
     documentNumber: built.quote.number,
     to: trimmedTo,
+    cc,
+    bcc,
     senderEmail: user.email,
     subject,
     bodyText: body,
@@ -614,11 +651,11 @@ export async function sendInvoiceEmail(
   invoiceId: string,
   to: string,
   subject: string,
-  body: string
+  body: string,
+  copies: EmailCopies = {}
 ): Promise<{ sentAt: Date; sentTo: string }> {
   const session = await requireRole(CAN_WRITE);
-  const trimmedTo = to.trim();
-  if (!trimmedTo) throw new Error("Bitte eine Empfänger-Adresse angeben");
+  const { trimmedTo, cc, bcc } = parseRecipients(to, copies);
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
@@ -633,6 +670,8 @@ export async function sendInvoiceEmail(
     kind: "invoice",
     documentNumber: built.invoice.number,
     to: trimmedTo,
+    cc,
+    bcc,
     senderEmail: user.email,
     subject,
     bodyText: body,
@@ -757,11 +796,11 @@ export async function sendOrderConfirmationEmail(
   orderConfirmationId: string,
   to: string,
   subject: string,
-  body: string
+  body: string,
+  copies: EmailCopies = {}
 ): Promise<{ sentAt: Date; sentTo: string }> {
   const session = await requireRole(CAN_WRITE);
-  const trimmedTo = to.trim();
-  if (!trimmedTo) throw new Error("Bitte eine Empfänger-Adresse angeben");
+  const { trimmedTo, cc, bcc } = parseRecipients(to, copies);
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
@@ -776,6 +815,8 @@ export async function sendOrderConfirmationEmail(
     kind: "orderConfirmation",
     documentNumber: built.orderConfirmation.number,
     to: trimmedTo,
+    cc,
+    bcc,
     senderEmail: user.email,
     subject,
     bodyText: body,
