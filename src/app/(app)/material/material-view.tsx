@@ -15,6 +15,7 @@ import { CableDialog } from "./cable-dialog";
 import { PackUnitDialog } from "@/app/(app)/pack-units/pack-unit-dialog";
 import { LocationDialog } from "@/app/(app)/locations/location-dialog";
 import { LocationsTable } from "@/app/(app)/locations/locations-table";
+import { useListSearch } from "@/lib/use-list-search";
 import type { Category, Device, Location, PackUnit, PackUnitDevice } from "@prisma/client";
 
 type DeviceWithCategory = Device & { category: Category | null };
@@ -47,9 +48,9 @@ export function MaterialView({
   locations,
   categories,
 }: Props) {
-  const [deviceSearch, setDeviceSearch] = useState("");
-  const [packUnitSearch, setPackUnitSearch] = useState("");
-  const [cableSearch, setCableSearch] = useState("");
+  const [deviceSearch, setDeviceSearch] = useListSearch("devices");
+  const [packUnitSearch, setPackUnitSearch] = useListSearch("pack-units");
+  const [cableSearch, setCableSearch] = useListSearch("cables");
 
   const inspectionModeButton = (
     <Button variant="outline" asChild>

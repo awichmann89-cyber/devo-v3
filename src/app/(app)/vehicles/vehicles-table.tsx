@@ -27,6 +27,7 @@ import { toastBlocked } from "@/lib/toast";
 import { vehicleKindLabel } from "@/lib/labels";
 import { formatDate } from "@/lib/utils";
 import { VehicleKind } from "@prisma/client";
+import { useListSearch } from "@/lib/use-list-search";
 
 type Row = VehicleVM & {
   assignmentCount: number;
@@ -67,7 +68,7 @@ export function VehiclesTable({ vehicles }: { vehicles: Row[] }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<VehicleVM | null>(null);
   const [deleting, setDeleting] = useState<Row | null>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useListSearch("vehicles");
   const [collapsedKinds, setCollapsedKinds] = useState<Set<string>>(new Set());
   const [pending, startTransition] = useTransition();
 

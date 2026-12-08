@@ -25,6 +25,7 @@ import { toastBlocked } from "@/lib/toast";
 import { billingUnitLabel, serviceItemKindLabel } from "@/lib/labels";
 import { formatCurrency } from "@/lib/utils";
 import { ServiceItemKind } from "@prisma/client";
+import { useListSearch } from "@/lib/use-list-search";
 
 type Row = ServiceItemVM & { _count: { projectServices: number } };
 
@@ -46,7 +47,7 @@ export function ServicesTable({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<ServiceItemVM | null>(null);
   const [deleting, setDeleting] = useState<Row | null>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useListSearch("services");
   const [collapsedKinds, setCollapsedKinds] = useState<Set<string>>(new Set());
   const [pending, startTransition] = useTransition();
 

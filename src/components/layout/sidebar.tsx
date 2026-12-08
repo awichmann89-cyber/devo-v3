@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import type { Role } from "@prisma/client";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { useMobileNav } from "@/components/layout/mobile-nav-context";
+import { noteListPage } from "@/lib/use-list-search";
 
 interface NavItem {
   href: string;
@@ -80,6 +82,9 @@ const SECTIONS: NavSection[] = [
     ],
   },
 ];
+
+/** Bereichsseiten: ein Wechsel dorthin verwirft gespeicherte Listen-Suchen. */
+const SECTION_PAGES = SECTIONS.flatMap((s) => s.items.map((i) => i.href));
 
 export function CratelMark({ className }: { className?: string }) {
   return (
@@ -180,6 +185,11 @@ function SidebarFooter() {
 
 export function Sidebar({ role }: { role: Role }) {
   const { open, setOpen } = useMobileNav();
+  const pathname = usePathname();
+
+  useEffect(() => {
+    noteListPage(pathname, SECTION_PAGES);
+  }, [pathname]);
 
   return (
     <>

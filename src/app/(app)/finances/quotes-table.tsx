@@ -33,6 +33,7 @@ import {
 import { toastError } from "@/lib/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { deleteQuoteFromList } from "./actions";
+import { useListSearch } from "@/lib/use-list-search";
 
 export interface QuoteVM {
   id: string;
@@ -58,7 +59,7 @@ function gross(q: QuoteVM): number {
 type StatusFilter = "all" | Exclude<QuoteStatus, "superseded">;
 
 export function QuotesTable({ rows: quotes }: { rows: QuoteVM[] }) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useListSearch("quotes");
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [showSuperseded, setShowSuperseded] = useState(false);
   const [deleteDialog, setDeleteDialog] = useState<QuoteVM | null>(null);

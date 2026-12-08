@@ -26,9 +26,11 @@ interface Props {
   categories: Category[];
   /** Wenn übergeben (z.B. im Dialog), wird das statt router.back() aufgerufen */
   onCancel?: () => void;
+  /** Nach erfolgreichem Speichern (z.B. Dialog schließen) — wie beim Geräte-Dialog. */
+  onSaved?: () => void;
 }
 
-export function PackUnitForm({ packUnit, locations, categories, onCancel }: Props) {
+export function PackUnitForm({ packUnit, locations, categories, onCancel, onSaved }: Props) {
   const router = useRouter();
   const isEdit = !!packUnit;
   const [form, setForm] = useState({
@@ -59,13 +61,13 @@ export function PackUnitForm({ packUnit, locations, categories, onCancel }: Prop
         if (packUnit) {
           await updatePackUnit(packUnit.id, payload);
           toast.success("Packeinheit aktualisiert");
-          router.refresh();
         } else {
-          // redirect erfolgt in der Action
           await createPackUnit(payload);
+          toast.success("Packeinheit angelegt");
         }
+        router.refresh();
+        onSaved?.();
       } catch (e) {
-        if (e instanceof Error && e.message === "NEXT_REDIRECT") throw e;
         toastError(e, "Speichern");
       }
     });

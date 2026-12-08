@@ -51,6 +51,7 @@ import {
   createReminderForInvoice,
   setInvoicePrepayment,
 } from "./actions";
+import { useListSearch } from "@/lib/use-list-search";
 
 export interface InvoiceVM {
   id: string;
@@ -80,7 +81,7 @@ function gross(inv: InvoiceVM): number {
 type StatusFilter = "all" | InvoiceStatus;
 
 export function InvoicesTable({ rows: invoices }: { rows: InvoiceVM[] }) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useListSearch("invoices");
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [payDialog, setPayDialog] = useState<InvoiceVM | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<InvoiceVM | null>(null);

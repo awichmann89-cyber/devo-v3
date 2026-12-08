@@ -47,6 +47,7 @@ import {
   FilterResetButton,
   FilterDivider,
 } from "@/components/filters/filter-controls";
+import { useListSearch } from "@/lib/use-list-search";
 
 interface Props {
   projects: ProjectRow[];
@@ -61,7 +62,7 @@ interface Props {
 export function ProjectsTable({ projects, initialFrom, initialTo, userId, action }: Props) {
   const router = useRouter();
   const params = useSearchParams();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useListSearch("projects");
 
   // Zeitraum: lokaler State + URL-Sync (analog Forecast).
   const [from, setFrom] = useState(initialFrom);

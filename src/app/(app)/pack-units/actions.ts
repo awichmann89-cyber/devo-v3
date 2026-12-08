@@ -45,7 +45,6 @@ export async function createPackUnit(input: unknown) {
   }
   if (!created) throw new Error("shortId konnte nicht eindeutig vergeben werden");
   revalidatePath("/material");
-  redirect(`/pack-units/${created.id}`);
 }
 
 export async function updatePackUnit(id: string, input: unknown) {

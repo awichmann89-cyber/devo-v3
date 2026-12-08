@@ -18,6 +18,7 @@ import { UserActions } from "./user-actions";
 import { roleLabel } from "@/lib/labels";
 import { formatDate } from "@/lib/utils";
 import type { Role } from "@prisma/client";
+import { useListSearch } from "@/lib/use-list-search";
 
 export interface UserRowVM {
   id: string;
@@ -28,7 +29,7 @@ export interface UserRowVM {
 }
 
 export function UsersTable({ users }: { users: UserRowVM[] }) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useListSearch("users");
 
   const filtered = users.filter((u) => {
     if (!search) return true;

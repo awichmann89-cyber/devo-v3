@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -23,6 +23,7 @@ import {
   projectStatusVariant,
 } from "@/lib/labels";
 import type { ProjectKind, ProjectStatus } from "@prisma/client";
+import { useListSearch } from "@/lib/use-list-search";
 
 export interface PendingRow {
   id: string;
@@ -36,7 +37,7 @@ export interface PendingRow {
 
 export function PendingTable({ rows }: { rows: PendingRow[] }) {
   const router = useRouter();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useListSearch("pending");
 
   const filtered = useMemo(() => {
     if (!search) return rows;

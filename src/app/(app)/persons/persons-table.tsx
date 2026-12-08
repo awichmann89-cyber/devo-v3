@@ -27,6 +27,7 @@ import { toastBlocked } from "@/lib/toast";
 import { employmentTypeLabel } from "@/lib/labels";
 import { formatCurrency } from "@/lib/utils";
 import { EmploymentType } from "@prisma/client";
+import { useListSearch } from "@/lib/use-list-search";
 
 type Row = PersonVM & {
   userLabel: string | null;
@@ -77,7 +78,7 @@ export function PersonsTable({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<PersonVM | null>(null);
   const [deleting, setDeleting] = useState<Row | null>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useListSearch("persons");
   const [collapsedTypes, setCollapsedTypes] = useState<Set<string>>(new Set());
   const [pending, startTransition] = useTransition();
 

@@ -27,6 +27,7 @@ import { cn, formatDate } from "@/lib/utils";
 import { projectStatusLabel, projectStatusVariant } from "@/lib/labels";
 import type { MentionCandidate } from "@/lib/note-tasks";
 import { toggleProjectNoteTask } from "../projects/[id]/notes-actions";
+import { useListSearch } from "@/lib/use-list-search";
 
 export interface TaskVM {
   /** `noteId:line` — eindeutig, solange die Notiz unverändert ist. */
@@ -86,7 +87,7 @@ export function TasksView({
 }) {
   const [scope, setScope] = useState<string>("me");
   const [status, setStatus] = useState<string>("open");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useListSearch("tasks");
   const [, startTransition] = useTransition();
 
   // Optimistische Haken, bis der Server den neuen Stand geliefert hat.

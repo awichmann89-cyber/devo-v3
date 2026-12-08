@@ -20,13 +20,14 @@ import { deleteCustomer } from "./actions";
 import { toast } from "sonner";
 import { toastBlocked } from "@/lib/toast";
 import type { Customer } from "@prisma/client";
+import { useListSearch } from "@/lib/use-list-search";
 
 type Row = Customer & { _count: { projects: number } };
 
 export function CustomersTable({ customers }: { customers: Row[] }) {
   const [editing, setEditing] = useState<Customer | null>(null);
   const [deleting, setDeleting] = useState<Row | null>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useListSearch("customers");
   const [pending, startTransition] = useTransition();
 
   const filtered = customers.filter((c) => {

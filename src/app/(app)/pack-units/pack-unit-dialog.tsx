@@ -61,6 +61,7 @@ export function PackUnitDialog({
             locations={locations}
             categories={categories}
             onCancel={() => setOpen(false)}
+            onSaved={() => setOpen(false)}
           />
         </DialogBody>
       </DialogContent>
