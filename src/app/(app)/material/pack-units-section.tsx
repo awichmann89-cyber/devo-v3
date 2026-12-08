@@ -145,6 +145,7 @@ export function PackUnitsSection({ packUnits, categories, locations, search }: P
                             <Button
                               variant="ghost"
                               size="iconXs"
+                              className="-my-1"
                               aria-label={isOpen ? "Inhalt einklappen" : "Inhalt ausklappen"}
                               title={isOpen ? "Inhalt einklappen" : "Inhalt ausklappen"}
                               onClick={(e) => {
@@ -167,20 +168,21 @@ export function PackUnitsSection({ packUnits, categories, locations, search }: P
                               onClick={(e) => e.stopPropagation()}
                             >
                               <Boxes className="h-4 w-4 shrink-0 text-muted-foreground" />
-                              <div>
-                                <div className="flex items-center gap-2 font-medium">
-                                  {pu.name}
-                                  <Badge
-                                    variant={pu.packMode === "VARIABLE" ? "outline" : "secondary"}
-                                    size="sm"
-                                  >
-                                    {pu.packMode === "VARIABLE" ? "Variabel" : "Fix"}
-                                  </Badge>
-                                </div>
-                                {pu.description && (
-                                  <div className="text-xs text-muted-foreground">{pu.description}</div>
-                                )}
-                              </div>
+                              <span className="font-medium">{pu.name}</span>
+                              <Badge
+                                variant={pu.packMode === "VARIABLE" ? "outline" : "secondary"}
+                                size="sm"
+                              >
+                                {pu.packMode === "VARIABLE" ? "Variabel" : "Fix"}
+                              </Badge>
+                              {pu.description && (
+                                <span
+                                  className="max-w-xs truncate text-xs text-muted-foreground"
+                                  title={pu.description}
+                                >
+                                  {pu.description}
+                                </span>
+                              )}
                             </Link>
                           </TableCell>
                           <TableCell className="text-muted-foreground">

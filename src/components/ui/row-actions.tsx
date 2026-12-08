@@ -20,6 +20,17 @@ const SIZE_BY_DENSITY: Record<TableDensity, "icon" | "iconSm" | "iconXs"> = {
   dense: "iconXs",
 };
 
+/**
+ * Negativer vertikaler Rand, damit die Buttons nicht höher sind als eine
+ * Textzeile (~20 px) und die Zeile nicht aufblähen — Zeilen mit Aktionen
+ * sind so genauso hoch wie Zeilen ohne (z.B. Projektliste).
+ */
+const OVERLAP_BY_DENSITY: Record<TableDensity, string> = {
+  comfortable: "-my-[7px]",
+  compact: "-my-1.5",
+  dense: "-my-1",
+};
+
 const DensityContext = React.createContext<TableDensity>("comfortable");
 
 export function RowActions({
@@ -35,7 +46,11 @@ export function RowActions({
     <DensityContext.Provider value={density}>
       {/* stopPropagation, damit Aktionen in klickbaren Zeilen nicht navigieren. */}
       <div
-        className={cn("flex items-center justify-end gap-1", className)}
+        className={cn(
+          "flex items-center justify-end gap-1",
+          OVERLAP_BY_DENSITY[density],
+          className,
+        )}
         onClick={(e) => e.stopPropagation()}
       >
         {children}

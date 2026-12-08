@@ -138,7 +138,10 @@ export function DevicesSection({
                             {d.name}
                           </Link>
                         </TableCell>
-                        <TableCell className="text-muted-foreground">
+                        <TableCell
+                          className="max-w-md truncate text-muted-foreground"
+                          title={d.description?.trim() || undefined}
+                        >
                           {d.description?.trim() || "—"}
                         </TableCell>
                         <TableCell className="num-strong text-right">

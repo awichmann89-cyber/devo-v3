@@ -140,17 +140,15 @@ export function CablesSection({ cables, categories, search }: Props) {
                           <TableCell style={{ paddingLeft: groupChildIndent(group.depth) }}>
                             <Link
                               href={`/material/cables/${c.id}`}
-                              className="block hover:underline"
+                              className="flex items-center gap-2 hover:underline"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <div className="flex items-center gap-2 font-medium">
-                                <CableIcon className="h-4 w-4 text-muted-foreground" />
-                                {c.name}
-                              </div>
+                              <CableIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                              <span className="font-medium">{c.name}</span>
                               {c.cableType && (
-                                <div className="text-[11px] text-muted-foreground">
+                                <span className="text-xs text-muted-foreground">
                                   {c.cableType}
-                                </div>
+                                </span>
                               )}
                             </Link>
                           </TableCell>
