@@ -1,6 +1,6 @@
 import type {
   CostKind,
-  IncomingInvoice,
+  Prisma,
   IncomingInvoiceSource,
   IncomingInvoiceStatus,
   PaymentAccountKind,
@@ -39,6 +39,42 @@ export interface IncomingInvoiceVM {
   paidAmount: number | null;
   paymentAccountName: string | null;
   paymentMethodName: string | null;
+  /** Aufteilung des Nettobetrags auf Projekte bzw. Gemeinkosten. */
+  allocations: CostAllocationVM[];
+}
+
+export interface CostAllocationVM {
+  id: string;
+  /** null = Gemeinkosten */
+  projectId: string | null;
+  projectName: string | null;
+  costKind: CostKind;
+  amountNet: number;
+  /** Ausgangsrechnung; null = automatisch die Schlussrechnung des Projekts. */
+  invoiceId: string | null;
+  note: string | null;
+}
+
+/** Projekt in der Zuordnungs-Auswahl, samt seiner Ausgangsrechnungen. */
+export interface AllocationProjectOption {
+  id: string;
+  name: string;
+  customerName: string | null;
+  planningStart: string;
+  invoices: { id: string; number: string; isPrepayment: boolean }[];
+}
+
+/** Vorschlag aus dem Plan: geplante Zumietung oder Einsatz dieses Lieferanten. */
+export interface AllocationSuggestion {
+  projectId: string;
+  projectName: string;
+  costKind: CostKind;
+  /** Was im Projekt für diesen Lieferanten geplant ist (z.B. „2 Zumietungen"). */
+  reason: string;
+  /** Geplanter Betrag; null wenn kein Satz hinterlegt ist. */
+  planned: number | null;
+  /** Bereits aus anderen Rechnungen dieses Lieferanten zugeordnet. */
+  alreadyAllocated: number;
 }
 
 export interface SupplierOption {
@@ -62,18 +98,26 @@ export interface PaymentMethodOption {
   name: string;
 }
 
-type Row = IncomingInvoice & {
-  supplier: { name: string; iban: string | null; bic: string | null } | null;
-  paymentAccount: { name: string } | null;
-  paymentMethod: { name: string } | null;
-};
-
 /** Prisma-`include`, das `toIncomingInvoiceVM` erwartet. */
 export const INCOMING_INVOICE_INCLUDE = {
   supplier: { select: { name: true, iban: true, bic: true } },
   paymentAccount: { select: { name: true } },
   paymentMethod: { select: { name: true } },
-} as const;
+  allocations: {
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    select: {
+      id: true,
+      projectId: true,
+      costKind: true,
+      amountNet: true,
+      invoiceId: true,
+      note: true,
+      project: { select: { name: true } },
+    },
+  },
+} satisfies Prisma.IncomingInvoiceInclude;
+
+type Row = Prisma.IncomingInvoiceGetPayload<{ include: typeof INCOMING_INVOICE_INCLUDE }>;
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 const num = (d: { toString(): string } | null) => (d !== null ? Number(d) : null);
@@ -111,5 +155,14 @@ export function toIncomingInvoiceVM(inv: Row): IncomingInvoiceVM {
     paidAmount: num(inv.paidAmount),
     paymentAccountName: inv.paymentAccount?.name ?? null,
     paymentMethodName: inv.paymentMethod?.name ?? null,
+    allocations: inv.allocations.map((a) => ({
+      id: a.id,
+      projectId: a.projectId,
+      projectName: a.project?.name ?? null,
+      costKind: a.costKind,
+      amountNet: Number(a.amountNet),
+      invoiceId: a.invoiceId,
+      note: a.note,
+    })),
   };
 }

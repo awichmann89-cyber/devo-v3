@@ -4,6 +4,7 @@ import { ForecastView, ForecastRowVM } from "./forecast-view";
 import { calculateProjectTotal } from "@/lib/project-pricing";
 import { getSettings, parseDayFactorMap } from "@/lib/settings";
 import { assignmentCost, timeEntryCost, workedMinutes } from "@/lib/personnel-costs";
+import { costingRowOf, projectCosting, type CostingRowKey } from "@/lib/project-costing";
 import { effectivePlannedMinutes } from "@/lib/personnel-schedule";
 
 function isoDate(d: Date): string {
@@ -58,6 +59,11 @@ export default async function ForecastPage(props: {
       // Interne Zusatzkosten für die Gewinn-Berechnung (nicht kundenrelevant).
       subhires: { select: { quantity: true, unitCost: true } },
       extraCosts: { select: { amount: true } },
+      // Ist-Kosten aus zugeordneten Eingangsrechnungen (Nachkalkulation).
+      costAllocations: {
+        where: { incomingInvoice: { status: { not: "REJECTED" } } },
+        select: { costKind: true, amountNet: true },
+      },
       // Personalkosten aus dem Einsatzplan: Pauschalen, Ist-Stunden und
       // geplante Stunden × Satz (solange keine Zeiten erfasst sind).
       personAssignments: {
@@ -121,12 +127,12 @@ export default async function ForecastPage(props: {
         agg.cost += timeEntryCost(entry);
         byAssignment.set(e.assignmentId, agg);
       }
-      const personnelCost =
-        p.personAssignments.reduce((s, a) => {
-          const logged = byAssignment.get(a.id) ?? { minutes: 0, cost: 0 };
-          return (
-            s +
-            assignmentCost({
+      // Freelancer stellen Rechnungen (Plan gegen Ist), eigenes Personal nicht.
+      let freelancerPlan = 0;
+      let ownPersonnel = orphanTimeCost;
+      for (const a of p.personAssignments) {
+        const logged = byAssignment.get(a.id) ?? { minutes: 0, cost: 0 };
+        const cost = assignmentCost({
               agreedRate: a.agreedRate !== null ? Number(a.agreedRate) : null,
               hourlyRate: a.hourlyRate !== null ? Number(a.hourlyRate) : null,
               isMinijobber: a.person.employmentType === "MINIJOBBER",
@@ -141,13 +147,26 @@ export default async function ForecastPage(props: {
               }),
               loggedMinutes: logged.minutes,
               timeCost: logged.cost,
-            }).cost
-          );
-        }, 0) + orphanTimeCost;
-      const costs =
-        p.subhires.reduce((s, x) => s + Number(x.unitCost) * x.quantity, 0) +
-        p.extraCosts.reduce((s, c) => s + Number(c.amount), 0) +
-        personnelCost;
+        }).cost;
+        if (a.person.employmentType === "FREELANCER") freelancerPlan += cost;
+        else ownPersonnel += cost;
+      }
+      const actual: Partial<Record<CostingRowKey, number>> = {};
+      for (const c of p.costAllocations) {
+        const row = costingRowOf(c.costKind);
+        actual[row] = (actual[row] ?? 0) + Number(c.amountNet);
+      }
+      // Dieselbe Regel wie in der Nachkalkulation des Projekts: je Zeile der
+      // höhere Wert aus Plan und Ist, bei „Kosten vollständig" nur das Ist.
+      const costing = projectCosting({
+        subhirePlan: p.subhires.reduce((s, x) => s + Number(x.unitCost) * x.quantity, 0),
+        freelancerPlan,
+        ownPersonnel,
+        extraPlan: p.extraCosts.reduce((s, c) => s + Number(c.amount), 0),
+        actual,
+        costsFinal: p.costsFinalAt !== null,
+      });
+      const costs = costing.effective;
       return {
         id: p.id,
         name: p.name,
@@ -160,6 +179,7 @@ export default async function ForecastPage(props: {
         outstanding: total - invoiced,
         hasInvoice: p.invoices.length > 0,
         costs,
+        costsFinal: p.costsFinalAt !== null,
         profit: total - costs,
       };
     });

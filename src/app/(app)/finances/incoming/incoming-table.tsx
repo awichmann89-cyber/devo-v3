@@ -30,6 +30,7 @@ import { toast } from "sonner";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { toastBlocked, toastError } from "@/lib/toast";
 import { useListSearch } from "@/lib/use-list-search";
+import { allocationState } from "@/lib/incoming-invoices";
 import {
   COST_KIND_ORDER,
   costKindLabel,
@@ -137,7 +138,8 @@ export function IncomingTable({
       if (!statuses.has(status)) return false;
       if (kinds.size > 0 && !(inv.costKind && kinds.has(inv.costKind))) return false;
       if (!q) return true;
-      return `${inv.docNumber} ${inv.supplierName ?? ""} ${inv.number ?? ""} ${inv.fileName ?? ""}`
+      const projects = inv.allocations.map((a) => a.projectName ?? "").join(" ");
+      return `${inv.docNumber} ${inv.supplierName ?? ""} ${inv.number ?? ""} ${inv.fileName ?? ""} ${projects}`
         .toLowerCase()
         .includes(q);
     });
@@ -301,7 +303,7 @@ export function IncomingTable({
               <TableHead>Eingang</TableHead>
               <TableHead>Lieferant</TableHead>
               <TableHead>Rechnungsnr.</TableHead>
-              <TableHead>Kostenart</TableHead>
+              <TableHead>Kostenart / Projekt</TableHead>
               <TableHead>Fällig</TableHead>
               <TableHead className="text-right">Brutto</TableHead>
               <TableHead>Status</TableHead>
@@ -415,6 +417,7 @@ function InvoiceRow({
         ) : (
           <span className="text-muted-foreground">—</span>
         )}
+        <AllocationHint inv={inv} />
       </TableCell>
       <TableCell>
         {status === "paid" ? (
@@ -496,5 +499,29 @@ function InvoiceRow({
         )}
       </TableCell>
     </TableRow>
+  );
+}
+
+/** Zweite Zeile unter der Kostenart: wohin der Betrag zugeordnet ist. */
+function AllocationHint({ inv }: { inv: IncomingInvoiceVM }) {
+  if (inv.status === "REJECTED") return null;
+  const state = allocationState(inv);
+  if (state === "overhead") return null;
+  const names = [
+    ...new Set(inv.allocations.flatMap((a) => (a.projectName ? [a.projectName] : []))),
+  ];
+  return (
+    <div className="mt-0.5 max-w-[220px] truncate text-[11px]">
+      {names.length > 0 && (
+        <span className="text-muted-foreground" title={names.join(", ")}>
+          {names[0]}
+          {names.length > 1 ? ` +${names.length - 1}` : ""}
+        </span>
+      )}
+      {state === "none" && inv.totalNet !== null && (
+        <span className="text-warning">kein Projekt zugeordnet</span>
+      )}
+      {state === "partial" && <span className="text-warning"> · teilweise zugeordnet</span>}
+    </div>
   );
 }

@@ -14,6 +14,7 @@ import {
   isAllowedInvoiceType,
 } from "@/lib/incoming-invoices";
 import {
+  costAllocationsSchema,
   incomingInvoicePaymentSchema,
   incomingInvoiceSchema,
 } from "@/lib/validators";
@@ -360,6 +361,81 @@ export async function unmarkIncomingInvoicePaid(id: string) {
     select: { id: true },
   });
   revalidate(id);
+}
+
+// ---------- Zuordnung ----------
+
+/**
+ * Ersetzt die Aufteilung einer Rechnung auf Projekte bzw. Gemeinkosten.
+ * Die Summe darf den Nettobetrag nicht übersteigen; ein Rest bleibt als
+ * „nicht zugeordnet" stehen.
+ */
+export async function saveCostAllocations(id: string, input: unknown) {
+  await requireRole(CAN_WRITE);
+  const rows = costAllocationsSchema.parse(input);
+
+  const inv = await prisma.incomingInvoice.findUnique({
+    where: { id },
+    select: {
+      status: true,
+      totalNet: true,
+      allocations: { select: { projectId: true } },
+    },
+  });
+  if (!inv) throw new Error("Rechnung nicht gefunden");
+  if (inv.status === "REJECTED") {
+    throw new Error("Abgelehnte Rechnungen lassen sich nicht zuordnen");
+  }
+  if (rows.length > 0 && inv.totalNet === null) {
+    throw new Error("Erst den Netto-Betrag der Rechnung speichern");
+  }
+  const total = Number(inv.totalNet ?? 0);
+  const sum = rows.reduce((s, r) => s + r.amountNet, 0);
+  if (rows.length > 0 && Math.abs(sum) - Math.abs(total) >= 0.01) {
+    throw new Error("Die Zuordnung übersteigt den Netto-Betrag der Rechnung");
+  }
+  if (rows.some((r) => r.projectId && r.costKind === "OVERHEAD")) {
+    throw new Error("Gemeinkosten gehören zu keinem Projekt");
+  }
+
+  // Eine gewählte Ausgangsrechnung muss zum Projekt der Zeile gehören.
+  const invoiceIds = [...new Set(rows.flatMap((r) => (r.invoiceId ? [r.invoiceId] : [])))];
+  if (invoiceIds.length > 0) {
+    const invoices = await prisma.invoice.findMany({
+      where: { id: { in: invoiceIds } },
+      select: { id: true, projectId: true },
+    });
+    const projectOf = new Map(invoices.map((i) => [i.id, i.projectId]));
+    if (rows.some((r) => r.invoiceId && projectOf.get(r.invoiceId) !== r.projectId)) {
+      throw new Error("Die Ausgangsrechnung gehört nicht zum gewählten Projekt");
+    }
+  }
+
+  await prisma.$transaction([
+    prisma.costAllocation.deleteMany({ where: { incomingInvoiceId: id } }),
+    prisma.costAllocation.createMany({
+      data: rows.map((r, i) => ({
+        incomingInvoiceId: id,
+        projectId: r.projectId,
+        // Ohne Projekt sind es per Definition Gemeinkosten.
+        costKind: r.projectId ? r.costKind : "OVERHEAD",
+        amountNet: round2(r.amountNet),
+        invoiceId: r.projectId ? (r.invoiceId ?? null) : null,
+        note: r.note || null,
+        sortOrder: i,
+      })),
+    }),
+  ]);
+
+  revalidate(id);
+  const projectIds = new Set([
+    ...inv.allocations.map((a) => a.projectId),
+    ...rows.map((r) => r.projectId),
+  ]);
+  for (const projectId of projectIds) {
+    if (projectId) revalidatePath(`/projects/${projectId}`);
+  }
+  revalidatePath("/finances/forecast");
 }
 
 // ---------- Löschen ----------

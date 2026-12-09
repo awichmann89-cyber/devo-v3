@@ -551,3 +551,19 @@ export const incomingInvoicePaymentSchema = z.object({
   paymentAccountId: z.string().min(1, "Konto erforderlich"),
   paymentMethodId: z.string().min(1, "Zahlungsweg erforderlich"),
 });
+
+export const costAllocationsSchema = z
+  .array(
+    z.object({
+      projectId: z.string().min(1).nullable(),
+      costKind: z.nativeEnum(CostKind),
+      amountNet: z.coerce
+        .number()
+        .min(-9_999_999_999)
+        .max(9_999_999_999)
+        .refine((n) => Math.abs(n) >= 0.01, "Betrag fehlt"),
+      invoiceId: z.string().min(1).nullable().optional(),
+      note: z.string().trim().max(500).nullable().optional(),
+    })
+  )
+  .max(50);

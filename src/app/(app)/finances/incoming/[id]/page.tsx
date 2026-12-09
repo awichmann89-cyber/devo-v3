@@ -3,7 +3,12 @@ import { prisma } from "@/lib/prisma";
 import { requireAuth, hasRole, CAN_WRITE } from "@/lib/auth-helpers";
 import { InvoiceDetail } from "./invoice-detail";
 import { INCOMING_INVOICE_INCLUDE, toIncomingInvoiceVM } from "../vm";
-import { loadPaymentOptions, loadSupplierOptions } from "../data";
+import {
+  loadAllocationProjects,
+  loadAllocationSuggestions,
+  loadPaymentOptions,
+  loadSupplierOptions,
+} from "../data";
 
 export default async function IncomingInvoicePage({
   params,
@@ -13,7 +18,7 @@ export default async function IncomingInvoicePage({
   const session = await requireAuth();
   const { id } = await params;
 
-  const [invoice, options, suppliers, persons] = await Promise.all([
+  const [invoice, options, suppliers, persons, projects] = await Promise.all([
     prisma.incomingInvoice.findUnique({
       where: { id },
       include: INCOMING_INVOICE_INCLUDE,
@@ -25,8 +30,10 @@ export default async function IncomingInvoicePage({
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
+    loadAllocationProjects(),
   ]);
   if (!invoice) notFound();
+  const suggestions = await loadAllocationSuggestions(invoice);
 
   return (
     <InvoiceDetail
@@ -36,6 +43,8 @@ export default async function IncomingInvoicePage({
       invoice={toIncomingInvoiceVM(invoice)}
       suppliers={suppliers}
       persons={persons}
+      projects={projects}
+      suggestions={suggestions}
       accounts={options.accounts}
       methods={options.methods}
       canWrite={hasRole(session.user.role, CAN_WRITE)}

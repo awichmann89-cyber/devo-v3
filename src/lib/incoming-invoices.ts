@@ -56,3 +56,25 @@ export function payableAmount(inv: {
   const reduced = Math.round(inv.totalGross * (100 - inv.skontoPercent!)) / 100;
   return { amount: reduced, skonto: true };
 }
+
+export type AllocationState = "none" | "partial" | "full" | "overhead";
+
+/**
+ * Wie weit der Nettobetrag einer Rechnung auf Projekte/Gemeinkosten verteilt
+ * ist. Eine Rechnung der Kostenart „Gemeinkosten" ohne Zeilen gilt als
+ * vollständig Gemeinkosten — sie muss nicht eigens zugeordnet werden.
+ */
+export function allocationState(inv: {
+  costKind: string | null;
+  totalNet: number | null;
+  allocations: { projectId: string | null; amountNet: number }[];
+}): AllocationState {
+  if (inv.allocations.length === 0) {
+    return inv.costKind === "OVERHEAD" ? "overhead" : "none";
+  }
+  const allocated = inv.allocations.reduce((s, a) => s + a.amountNet, 0);
+  if (inv.totalNet !== null && Math.abs(inv.totalNet - allocated) >= 0.01) {
+    return "partial";
+  }
+  return inv.allocations.every((a) => a.projectId === null) ? "overhead" : "full";
+}

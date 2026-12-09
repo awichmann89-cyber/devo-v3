@@ -410,6 +410,11 @@ model Project {
   vehicleAssignments VehicleAssignment[]
   // Erfasste Ist-Arbeitszeiten (Lohn-Belege, Restrict — siehe TimeEntry)
   timeEntries        TimeEntry[]
+  // Zugeordnete Eingangsrechnungen (Ist-Kosten der Nachkalkulation)
+  costAllocations    CostAllocation[]
+  // „Kosten vollständig": alle Eingangsrechnungen zum Projekt sind da. Ab dann
+  // zählen nur noch Ist-Kosten — noch offene Planwerte fallen aus der Marge.
+  costsFinalAt       DateTime?
 
   @@index([status])
   @@index([customerId])
@@ -669,6 +674,9 @@ model Invoice {
   // Setzt das Projekt bei Schlussrechnungen auf INVOICED.
   sentAt            DateTime?
   createdAt         DateTime    @default(now())
+
+  // Eingangsrechnungs-Anteile, die ausdrücklich dieser Rechnung zugeordnet sind
+  costAllocations CostAllocation[]
 
   @@index([projectId])
   @@index([date])
@@ -1323,9 +1331,39 @@ model IncomingInvoice {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  // Aufteilung des Nettobetrags auf Projekte bzw. Gemeinkosten
+  allocations CostAllocation[]
+
   @@index([status])
   @@index([supplierId])
   @@index([dueDate])
   @@index([paidAt])
   @@index([sha256])
+}
+
+// Anteil einer Eingangsrechnung, der einem Projekt (oder den Gemeinkosten)
+// zugeordnet ist. Eine Rechnung kann auf mehrere Projekte verteilt werden;
+// die Summe der Anteile darf den Nettobetrag der Rechnung nicht übersteigen.
+// Die Anteile sind die Ist-Kosten der Projekt-Nachkalkulation.
+model CostAllocation {
+  id                String          @id @default(cuid())
+  incomingInvoiceId String
+  incomingInvoice   IncomingInvoice @relation(fields: [incomingInvoiceId], references: [id], onDelete: Cascade)
+  // Leer = Gemeinkosten (zählt in keine Projektmarge).
+  projectId         String?
+  project           Project?        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  costKind          CostKind
+  amountNet         Decimal         @db.Decimal(12, 2)
+  // Ausgangsrechnung, zu der dieser Kostenanteil gehört. Leer = automatisch
+  // die Schlussrechnung des Projekts (wird erst beim Export aufgelöst).
+  invoiceId         String?
+  invoice           Invoice?        @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  note              String?
+  sortOrder         Int             @default(0)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([incomingInvoiceId])
+  @@index([projectId])
+  @@index([invoiceId])
 }

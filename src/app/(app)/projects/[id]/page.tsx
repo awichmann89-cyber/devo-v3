@@ -29,6 +29,8 @@ import { PeriodsSection } from "./periods-section";
 import { ServicesSection } from "./services-section";
 import { FinancesSection } from "./finances-section";
 import { CostsSection } from "./costs-section";
+import type { CostDocVM } from "./recalculation-card";
+import { costingRowOf, type CostingRowKey } from "@/lib/project-costing";
 import { DeleteProjectButton } from "./delete-button";
 import { CopyProjectButton } from "./copy-button";
 import { getOverlappingAssignments } from "@/lib/availability";
@@ -150,6 +152,23 @@ export default async function ProjectDetailPage(props: { params: Promise<{ id: s
         // Zumietungen + Extrakosten (rein interne Kostenschicht)
         subhires: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
         extraCosts: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+        // Zugeordnete Eingangsrechnungen = Ist-Kosten der Nachkalkulation
+        costAllocations: {
+          where: { incomingInvoice: { status: { not: "REJECTED" } } },
+          select: {
+            costKind: true,
+            amountNet: true,
+            incomingInvoice: {
+              select: {
+                id: true,
+                docNumber: true,
+                status: true,
+                supplier: { select: { name: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: "asc" },
+        },
         createdBy: { select: { name: true, email: true } },
       },
     }),
@@ -625,6 +644,31 @@ export default async function ProjectDetailPage(props: { params: Promise<{ id: s
   // ohne Einsatz. Fließt in Gewinnrechnung, Kosten-Tab und Forecast.
   const personnelCost =
     personnelEntries.reduce((s, e) => s + e.effCost, 0) + orphanTimeCost;
+
+  // Nachkalkulation: Freelancer stellen Rechnungen (Plan gegen Ist), eigenes
+  // Personal kommt aus der Zeiterfassung. Ist-Kosten je Zeile und Beleg aus
+  // den zugeordneten Eingangsrechnungen.
+  const freelancerPlan = personnelEntries
+    .filter((e) => e.employmentType === "FREELANCER")
+    .reduce((s, e) => s + e.effCost, 0);
+  const costActual: Partial<Record<CostingRowKey, number>> = {};
+  const costDocMap = new Map<string, CostDocVM>();
+  for (const a of project.costAllocations) {
+    const row = costingRowOf(a.costKind);
+    const amount = Number(a.amountNet);
+    costActual[row] = (costActual[row] ?? 0) + amount;
+    const key = `${row}:${a.incomingInvoice.id}`;
+    const doc = costDocMap.get(key);
+    if (doc) doc.amount += amount;
+    else
+      costDocMap.set(key, {
+        row,
+        invoiceId: a.incomingInvoice.id,
+        label: a.incomingInvoice.supplier?.name ?? a.incomingInvoice.docNumber,
+        amount,
+        unchecked: a.incomingInvoice.status === "INBOX",
+      });
+  }
 
 
   // Gewicht für die KPI-Card: Packeinheiten-Leergewicht inkl. der darin
@@ -1158,10 +1202,16 @@ export default async function ProjectDetailPage(props: { params: Promise<{ id: s
             }))}
             invoiceDueDays={Number(appSettings.invoiceDueDays) || 7}
             quoteValidityDays={Number(appSettings.quoteValidityDays) || 14}
-            subhireTotal={subhireTotal}
-            extraPersonal={extraPersonal}
-            extraOther={extraOther}
-            personnelCost={personnelCost}
+            costing={{
+              subhirePlan: subhireTotal,
+              freelancerPlan,
+              ownPersonnel: personnelCost - freelancerPlan,
+              extraPlan: extraPersonal + extraOther,
+              actual: costActual,
+              costsFinal: project.costsFinalAt !== null,
+            }}
+            costDocs={[...costDocMap.values()]}
+            costsFinalAt={project.costsFinalAt ? project.costsFinalAt.toISOString() : null}
             customerEmail={project.customer?.email ?? null}
             customerName={project.customer?.name ?? null}
             currentUserEmail={session?.user.email ?? ""}

@@ -56,7 +56,10 @@ import {
 } from "../actions";
 import { GiroCode } from "../giro-code";
 import { MarkPaidDialog } from "../mark-paid-dialog";
+import { AllocationCard } from "./allocation-card";
 import type {
+  AllocationProjectOption,
+  AllocationSuggestion,
   IncomingInvoiceVM,
   PaymentAccountOption,
   PaymentMethodOption,
@@ -103,6 +106,8 @@ export function InvoiceDetail({
   invoice,
   suppliers,
   persons,
+  projects,
+  suggestions,
   accounts,
   methods,
   canWrite,
@@ -110,6 +115,8 @@ export function InvoiceDetail({
   invoice: IncomingInvoiceVM;
   suppliers: SupplierOption[];
   persons: { id: string; name: string }[];
+  projects: AllocationProjectOption[];
+  suggestions: AllocationSuggestion[];
   accounts: PaymentAccountOption[];
   methods: PaymentMethodOption[];
   canWrite: boolean;
@@ -658,6 +665,13 @@ export function InvoiceDetail({
               </fieldset>
             </CardContent>
           </Card>
+
+          <AllocationCard
+            invoice={invoice}
+            projects={projects}
+            suggestions={suggestions}
+            editable={editable}
+          />
 
           {/* ---------- Zahlung ---------- */}
           <Card>
