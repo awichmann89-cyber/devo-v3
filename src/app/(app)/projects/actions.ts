@@ -9,6 +9,7 @@ import {
   assignmentSchema,
 } from "@/lib/validators";
 import { findConflicts } from "@/lib/availability";
+import { findPackPrompt, type PackPrompt } from "@/lib/pack-trigger";
 import { redirect } from "next/navigation";
 import { nextSortOrderForGroup } from "@/lib/project-sort-order";
 import {
@@ -169,13 +170,34 @@ export async function deleteProject(id: string) {
 export async function addAssignment(
   projectId: string,
   input: unknown,
-  force = false
-): Promise<{ ok: boolean; conflicts?: { projectName: string; planningStart: Date; planningEnd: Date }[] }> {
+  opts: {
+    /** Überbuchung bestätigt. */
+    force?: boolean;
+    /** Neu mitkommende Packeinheit bestätigt (siehe findPackPrompt). */
+    acceptPacks?: boolean;
+  } = {}
+): Promise<{
+  ok: boolean;
+  conflicts?: { projectName: string; planningStart: Date; planningEnd: Date }[];
+  packPrompt?: PackPrompt;
+}> {
   await requireRole(CAN_WRITE);
   const data = assignmentSchema.parse(input);
+  const force = opts.force ?? false;
 
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) throw new Error("Projekt nicht gefunden");
+
+  // Zuerst die Packeinheit klären — reduziert der Buchende auf den losen
+  // Bestand, erledigt sich eine Überbuchung womöglich gleich mit.
+  if (!opts.acceptPacks) {
+    const packPrompt = await findPackPrompt(projectId, {
+      kind: "add",
+      deviceId: data.deviceId,
+      quantity: data.quantity,
+    });
+    if (packPrompt) return { ok: false, packPrompt };
+  }
 
   // Verkaufsprojekte blockieren kein Material — also auch keine Konfliktprüfung.
   if (!force && project.kind !== "VERKAUF") {
@@ -235,15 +257,26 @@ export async function addAssignment(
 export async function updateAssignmentQuantity(
   projectId: string,
   assignmentId: string,
-  quantity: number
-) {
+  quantity: number,
+  /** Neu mitkommende Packeinheit bestätigt (siehe findPackPrompt). */
+  acceptPacks = false
+): Promise<{ ok: boolean; packPrompt?: PackPrompt }> {
   await requireRole(CAN_WRITE);
   if (quantity < 1) throw new Error("Anzahl muss mindestens 1 sein");
+  if (!acceptPacks) {
+    const packPrompt = await findPackPrompt(projectId, {
+      kind: "update",
+      assignmentId,
+      quantity,
+    });
+    if (packPrompt) return { ok: false, packPrompt };
+  }
   await prisma.projectAssignment.update({
     where: { id: assignmentId },
     data: { quantity },
   });
   revalidatePath(`/projects/${projectId}`);
+  return { ok: true };
 }
 
 export async function removeAssignment(projectId: string, assignmentId: string) {

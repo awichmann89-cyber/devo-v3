@@ -648,13 +648,14 @@ export default async function ProjectDetailPage(props: { params: Promise<{ id: s
     project.assignments.map((a) => ({
       deviceId: a.deviceId,
       quantity: a.quantity,
-      device: { name: a.device.name, weight: a.device.weight },
+      device: { name: a.device.name, weight: a.device.weight, stockQuantity: a.device.stockQuantity },
     })),
     projectPackUnits.map((pu) => ({
       id: pu.id,
       code: pu.code,
       name: pu.name,
       packMode: pu.packMode,
+      stockQuantity: pu.stockQuantity,
       weight: pu.weight,
       location: pu.location ? { name: pu.location.name } : null,
       items: pu.items.map((it) => ({

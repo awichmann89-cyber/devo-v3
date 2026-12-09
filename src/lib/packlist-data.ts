@@ -173,6 +173,7 @@ export async function loadProjectPackList(
         name: a.device.name,
         description: a.device.description,
         weight: a.device.weight,
+        stockQuantity: a.device.stockQuantity,
       },
     })),
     candidatePackUnits.map((p) => ({
@@ -181,6 +182,7 @@ export async function loadProjectPackList(
       name: p.name,
       description: p.description,
       packMode: p.packMode,
+      stockQuantity: p.stockQuantity,
       weight: p.weight,
       location: p.location ? { name: p.location.name } : null,
       items: p.items.map((it) => ({

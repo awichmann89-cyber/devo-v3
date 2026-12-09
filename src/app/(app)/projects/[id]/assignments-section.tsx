@@ -73,6 +73,7 @@ import { AutoSaveIndicator } from "@/components/ui/auto-save-indicator";
 import { DocumentDownloadButton } from "@/components/project/document-download-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { groupItemsByCategory } from "@/lib/category-tree";
+import type { PackPrompt } from "@/lib/pack-trigger";
 import type {
   Project,
   ProjectAssignment,
@@ -229,9 +230,18 @@ export interface SubhireVM {
 
 type ConflictPrompt = {
   deviceId: string;
+  groupId: string;
+  quantity: number;
   deviceName: string;
   conflicts: { projectName: string; planningStart: Date; planningEnd: Date }[];
 };
+
+/** Rückfrage „Packeinheit kommt mit" — merkt sich, welche Aktion sie anhält. */
+type PackPromptState = PackPrompt &
+  (
+    | { kind: "add"; deviceId: string; groupId: string }
+    | { kind: "update"; assignmentId: string }
+  );
 
 export function AssignmentsSection({
   project,
@@ -359,6 +369,7 @@ export function AssignmentsSection({
   }
   const [search, setSearch] = useState("");
   const [conflictPrompt, setConflictPrompt] = useState<ConflictPrompt | null>(null);
+  const [packPrompt, setPackPrompt] = useState<PackPromptState | null>(null);
 
   // Aktive Gruppe (für neu hinzugefügte Geräte UND Kabel)
   const [activeGroupId, setActiveGroupId] = useState<string | null>(groups[0]?.id ?? null);
@@ -409,7 +420,39 @@ export function AssignmentsSection({
     );
   });
 
-  async function handleAdd(deviceId: string, force = false) {
+  /**
+   * Bucht ein Gerät und führt durch die Rückfragen: zuerst „Packeinheit
+   * kommt mit" (Packeinheit nehmen oder auf lose reduzieren), danach
+   * „Gerät überbucht". Jede bestätigte Rückfrage ruft hier erneut auf.
+   */
+  async function submitAdd(
+    deviceId: string,
+    groupId: string,
+    quantity: number,
+    opts: { force?: boolean; acceptPacks?: boolean } = {}
+  ) {
+    const result = await addAssignment(
+      project.id,
+      { deviceId, groupId, quantity },
+      opts
+    );
+    if (result.packPrompt) {
+      setPackPrompt({ ...result.packPrompt, kind: "add", deviceId, groupId });
+    } else if (!result.ok && result.conflicts) {
+      const dev = allDevices.find((p) => p.id === deviceId);
+      setConflictPrompt({
+        deviceId,
+        groupId,
+        quantity,
+        deviceName: dev?.name ?? "",
+        conflicts: result.conflicts,
+      });
+    } else if (result.ok) {
+      toast.success("Gerät gebucht");
+    }
+  }
+
+  async function handleAdd(deviceId: string) {
     if (!activeGroupId && groups.length === 0) {
       startTransition(async () => {
         try {
@@ -419,19 +462,7 @@ export function AssignmentsSection({
           });
           if (res?.id) {
             setActiveGroupId(res.id);
-            const result = await addAssignment(
-              project.id,
-              { deviceId, groupId: res.id, quantity: 1 },
-              force
-            );
-            if (!result.ok && result.conflicts) {
-              const dev = allDevices.find((p) => p.id === deviceId);
-              setConflictPrompt({
-                deviceId,
-                deviceName: dev?.name ?? "",
-                conflicts: result.conflicts,
-              });
-            }
+            await submitAdd(deviceId, res.id, 1);
           }
         } catch (e) {
           toastError(e, "Anlegen");
@@ -440,34 +471,46 @@ export function AssignmentsSection({
       return;
     }
     if (!activeGroupId) return;
+    const groupId = activeGroupId;
     startTransition(async () => {
       try {
-        const result = await addAssignment(
-          project.id,
-          { deviceId, groupId: activeGroupId, quantity: 1 },
-          force
-        );
-        if (!result.ok && result.conflicts) {
-          const dev = allDevices.find((p) => p.id === deviceId);
-          setConflictPrompt({
-            deviceId,
-            deviceName: dev?.name ?? "",
-            conflicts: result.conflicts,
-          });
-        } else if (result.ok) {
-          toast.success("Gerät gebucht");
-        }
+        await submitAdd(deviceId, groupId, 1);
       } catch (e) {
         toastError(e, "Anlegen");
       }
     });
   }
 
+  async function submitQty(assignmentId: string, q: number, acceptPacks = false) {
+    const result = await updateAssignmentQuantity(project.id, assignmentId, q, acceptPacks);
+    if (result.packPrompt) {
+      setPackPrompt({ ...result.packPrompt, kind: "update", assignmentId });
+    }
+  }
+
   function handleQtyChange(assignmentId: string, q: number) {
     if (q < 1) return;
     startTransition(async () => {
       try {
-        await updateAssignmentQuantity(project.id, assignmentId, q);
+        await submitQty(assignmentId, q);
+      } catch (e) {
+        toastError(e, "Speichern");
+      }
+    });
+  }
+
+  /** Antwort auf die Packeinheiten-Rückfrage: Stückzahl `q` endgültig buchen. */
+  function resolvePackPrompt(q: number) {
+    const p = packPrompt;
+    if (!p) return;
+    setPackPrompt(null);
+    startTransition(async () => {
+      try {
+        if (p.kind === "add") {
+          await submitAdd(p.deviceId, p.groupId, q, { acceptPacks: true });
+        } else {
+          await submitQty(p.assignmentId, q, true);
+        }
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -2136,12 +2179,98 @@ export function AssignmentsSection({
         confirmLabel="Trotzdem buchen"
         pending={pending}
         onConfirm={() => {
-          if (conflictPrompt) {
-            handleAdd(conflictPrompt.deviceId, true);
-            setConflictPrompt(null);
-          }
+          const c = conflictPrompt;
+          if (!c) return;
+          setConflictPrompt(null);
+          startTransition(async () => {
+            try {
+              await submitAdd(c.deviceId, c.groupId, c.quantity, {
+                force: true,
+                acceptPacks: true,
+              });
+            } catch (e) {
+              toastError(e, "Anlegen");
+            }
+          });
         }}
       />
+
+      <Dialog open={packPrompt !== null} onOpenChange={(o) => !o && setPackPrompt(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Package className="h-5 w-5 text-muted-foreground" />
+              Packeinheit kommt mit
+            </DialogTitle>
+            <DialogDescription asChild>
+              {packPrompt && (
+                <div className="space-y-2">
+                  <div>
+                    <strong>{packPrompt.deviceName}</strong> liegt nur{" "}
+                    {packPrompt.looseStock}× lose im Lager. Für{" "}
+                    {packPrompt.requested} Stück kommt zusätzlich mit:
+                  </div>
+                  <ul className="list-disc pl-5 space-y-1 text-sm">
+                    {packPrompt.packs.map((p) => (
+                      <li key={p.code}>
+                        <span className="font-medium text-foreground">
+                          {p.added}× {p.name}
+                        </span>{" "}
+                        <span className="font-mono text-xs">{p.code}</span>
+                        <div className="text-xs">
+                          bringt mit:{" "}
+                          {p.contents
+                            .map((c) => `${c.count}× ${c.deviceName}`)
+                            .join(", ")}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  {packPrompt.looseAfter > 0 && (
+                    <div className="text-xs">
+                      Dazu {packPrompt.looseAfter}× {packPrompt.deviceName} lose.
+                    </div>
+                  )}
+                  {packPrompt.maxWithoutPack === null && (
+                    <div className="text-xs">
+                      Der lose Bestand ist in diesem Projekt schon verbucht.
+                    </div>
+                  )}
+                </div>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPackPrompt(null)}
+              disabled={pending}
+            >
+              Abbrechen
+            </Button>
+            {packPrompt?.maxWithoutPack != null && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => resolvePackPrompt(packPrompt.maxWithoutPack!)}
+                disabled={pending}
+              >
+                Auf {packPrompt.maxWithoutPack} reduzieren
+              </Button>
+            )}
+            <Button
+              type="button"
+              onClick={() => packPrompt && resolvePackPrompt(packPrompt.requested)}
+              disabled={pending}
+            >
+              {packPrompt && packPrompt.packs.length === 1
+                ? `${packPrompt.packs[0].name} dazunehmen`
+                : "Packeinheiten dazunehmen"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Zumietung anlegen/bearbeiten direkt aus dem Material-Tab. */}
       <SubhireDialog

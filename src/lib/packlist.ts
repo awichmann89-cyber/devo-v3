@@ -13,6 +13,15 @@ import { cableSpecLabel, cableSpecParts } from "@/lib/labels";
  * Die Packliste leitet die Anzahl der Cases ausschließlich aus dem Bedarf ab —
  * sie ist nicht durch `stockQuantity` der PackUnit begrenzt.
  *
+ * Lose Geräte zuerst: Liegt ein Gerät auch lose im Lager (Gerätebestand minus
+ * das, was fest in Cases steckt), deckt der lose Bestand den Bedarf zuerst.
+ * Ein Case kommt nur für den Bedarf darüber hinaus mit. Beispiel: Klemmen
+ * liegen 6× lose im Regal und 4× im Funkrack — 2 gebuchte Klemmen gehen lose,
+ * erst bei 7+ kommt das Funkrack mit. Geräte ohne losen Bestand (z.B.
+ * Funkstrecken, die nur noch im Rack existieren) ziehen das Case wie bisher.
+ * Der lose Bestand ist zeitraumunabhängig — Buchungen anderer Projekte
+ * verschieben nichts auf Cases, dafür gibt es die Überbuchungs-Anzeige.
+ *
  * Übrig gebliebene Bedarfe ohne passende PackUnit erscheinen als "lose" Items.
  *
  * Gebuchte Kabel (ProjectCableAssignment) erscheinen als eigene CABLE-Einträge.
@@ -80,6 +89,8 @@ type AssignmentInput = {
     name: string;
     description?: string | null;
     weight: Prisma.Decimal | number | null;
+    /** Gesamtbestand inkl. der Stücke in Cases — für den losen Bestand. */
+    stockQuantity: number;
   };
 };
 
@@ -105,6 +116,8 @@ type PackUnitInput = {
   name: string;
   description?: string | null;
   packMode: "FIXED" | "VARIABLE";
+  /** Anzahl identischer Cases im Lager — für den losen Gerätebestand. */
+  stockQuantity: number;
   weight: Prisma.Decimal | number | null;
   location: { name: string } | null;
   items: { deviceId: string; quantity: number; device: { name: string } }[];
@@ -113,16 +126,38 @@ type PackUnitInput = {
 };
 
 /**
+ * Stückzahl pro Gerät, die fest in Cases steckt (Inhalt × Anzahl Cases im
+ * Lager). Lose = Gerätebestand − dieser Wert. Vollständig ist die Summe nur,
+ * wenn alle Packeinheiten übergeben werden, die das Gerät enthalten.
+ */
+export function devicesInCases(
+  packUnits: Pick<PackUnitInput, "stockQuantity" | "items">[]
+): Map<string, number> {
+  const inCases = new Map<string, number>();
+  for (const pu of packUnits) {
+    for (const it of pu.items) {
+      inCases.set(
+        it.deviceId,
+        (inCases.get(it.deviceId) ?? 0) + it.quantity * pu.stockQuantity
+      );
+    }
+  }
+  return inCases;
+}
+
+/**
  * Berechnet die Packliste aus Geräte-Buchungen und verfügbaren PackUnits.
  *
  * Algorithmus (greedy):
- * 1. Bedarf pro Gerät ermitteln.
- * 2. Für jedes PackUnit (sortiert: FIXED zuerst), prüfen ob ALLE enthaltenen
- *    Geräte mindestens 1× im Bedarf sind:
- *    - FIXED: useCount = max ⌈Bedarf/Inhalt⌉ — Case immer komplett, kann
- *      mehr Geräte mitnehmen als nötig.
- *    - VARIABLE: useCount = min ⌊Bedarf/Inhalt⌋ — nur volle Cases; Bedarf, der
- *      nicht mehr in ein volles Case passt, fällt nach Punkt 3 als LOOSE raus.
+ * 1. Bedarf pro Gerät ermitteln, dazu den „Case-Bedarf": was über den losen
+ *    Bestand hinausgeht (max(0, Bedarf − lose)). Nur er löst Cases aus.
+ * 2. Für jedes PackUnit (sortiert: FIXED zuerst):
+ *    - FIXED: useCount = max ⌈Case-Bedarf/Inhalt⌉ über alle Items — Case immer
+ *      komplett, kann mehr Geräte mitnehmen als nötig.
+ *    - VARIABLE: nur wenn ALLE Inhalte Bedarf haben und mindestens einer davon
+ *      Case-Bedarf; useCount = min ⌊Bedarf/Inhalt⌋ — nur volle Cases; Bedarf,
+ *      der nicht mehr in ein volles Case passt, fällt nach Punkt 3 als LOOSE raus.
+ *    Was ein Case mitbringt, wird von Bedarf und Case-Bedarf abgezogen.
  * 3. Restbedarf landet als LOOSE-Eintrag.
  * 4. Gebuchte Kabel werden pro Kabel-Typ summiert und als CABLE-Einträge
  *    angehängt (unabhängig von den Cases, siehe Typ-Doku oben).
@@ -137,11 +172,24 @@ export function buildPackList(
   const deviceWeights = new Map<string, number>();
   const deviceNames = new Map<string, string>();
   const deviceDescriptions = new Map<string, string | null>();
+  const deviceStock = new Map<string, number>();
   for (const a of assignments) {
     demand.set(a.deviceId, (demand.get(a.deviceId) ?? 0) + a.quantity);
     deviceWeights.set(a.deviceId, Number(a.device.weight ?? 0));
     deviceNames.set(a.deviceId, a.device.name);
     deviceDescriptions.set(a.deviceId, a.device.description ?? null);
+    deviceStock.set(a.deviceId, a.device.stockQuantity);
+  }
+
+  // Case-Bedarf: nur was über den losen Bestand hinausgeht, zieht Cases.
+  const inCases = devicesInCases(packUnits);
+  const caseDemand = new Map<string, number>();
+  for (const [deviceId, dem] of demand) {
+    const loose = Math.max(
+      0,
+      (deviceStock.get(deviceId) ?? 0) - (inCases.get(deviceId) ?? 0)
+    );
+    caseDemand.set(deviceId, Math.max(0, dem - loose));
   }
 
   // 2) PackUnits durchgehen — FIXED zuerst, dann VARIABLE
@@ -163,37 +211,31 @@ export function buildPackList(
     }
 
     // Wie viele dieser PackUnits brauchen wir?
-    // FIXED  → max ⌈Bedarf / Inhalt⌉ über alle Items MIT Bedarf
+    // FIXED  → max ⌈Case-Bedarf / Inhalt⌉ über alle Items MIT Case-Bedarf
     //          (Case wird komplett mitgenommen — Inhalte ohne Bedarf fahren
-    //          als Mitbringsel mit. Mindestens EIN Item muss aber gebucht sein,
-    //          sonst hätte das Case keinen Anlass mitzukommen.)
+    //          als Mitbringsel mit. Mindestens EIN Item muss über den losen
+    //          Bestand hinaus gebraucht werden, sonst gehen die Geräte lose.)
     // VARIABLE → min ⌊Bedarf / Inhalt⌋ — alle Inhalte müssen gebucht sein,
-    //          sonst kann das Case nicht voll gepackt werden.
-    let useCount = pu.packMode === "FIXED" ? 0 : Number.POSITIVE_INFINITY;
-    let anyZero = false;       // gibt es Items ohne Bedarf? (für VARIABLE = Abbruch)
-    let anyNonZero = false;    // gibt es überhaupt einen Bedarf-Treffer? (für FIXED = Pflicht)
-    for (const it of pu.items) {
-      const dem = demandBefore.get(it.deviceId) ?? 0;
-      if (dem <= 0) {
-        anyZero = true;
-        if (pu.packMode === "VARIABLE") break; // VARIABLE bricht direkt ab
-        continue; // FIXED ignoriert solche Items für useCount, packt sie aber mit
-      }
-      anyNonZero = true;
-      if (pu.packMode === "FIXED") {
-        const need = Math.ceil(dem / it.quantity);
+    //          sonst kann das Case nicht voll gepackt werden; und mindestens
+    //          einer muss den losen Bestand übersteigen.
+    let useCount = 0;
+    if (pu.packMode === "FIXED") {
+      for (const it of pu.items) {
+        const need = Math.ceil((caseDemand.get(it.deviceId) ?? 0) / it.quantity);
         if (need > useCount) useCount = need;
-      } else {
-        const fits = Math.floor(dem / it.quantity);
-        if (fits < useCount) useCount = fits;
+      }
+    } else {
+      const allBooked = pu.items.every((it) => (demandBefore.get(it.deviceId) ?? 0) > 0);
+      const anyBeyondLoose = pu.items.some((it) => (caseDemand.get(it.deviceId) ?? 0) > 0);
+      if (allBooked && anyBeyondLoose) {
+        useCount = Math.min(
+          ...pu.items.map((it) =>
+            Math.floor((demandBefore.get(it.deviceId) ?? 0) / it.quantity)
+          )
+        );
       }
     }
-    if (pu.packMode === "VARIABLE") {
-      if (anyZero || !Number.isFinite(useCount) || useCount === 0) continue;
-    } else {
-      // FIXED braucht mindestens ein gebuchtes Item, um sich überhaupt zu lohnen.
-      if (!anyNonZero || useCount === 0) continue;
-    }
+    if (useCount === 0) continue;
 
     // Geräte aus Demand abziehen
     // Bei beiden Modi: useCount Cases werden komplett gepackt (it.quantity * useCount Stück).
@@ -203,6 +245,8 @@ export function buildPackList(
       const taken = it.quantity * useCount;
       const dem = demand.get(it.deviceId) ?? 0;
       demand.set(it.deviceId, Math.max(0, dem - taken));
+      const cdem = caseDemand.get(it.deviceId) ?? 0;
+      caseDemand.set(it.deviceId, Math.max(0, cdem - taken));
     }
 
     // Gewicht pro Case: Leergewicht + die fest darin liegenden Kabel.
