@@ -370,6 +370,119 @@ export async function sendInvoiceOverdueEmail(
   }
 }
 
+export interface IncomingInvoicesDueEmailParams {
+  /** Empfänger — die Admins der Instanz. */
+  to: string[];
+  invoices: {
+    docNumber: string;
+    supplierName: string;
+    number: string | null;
+    dueDate: Date;
+    amount: number;
+  }[];
+  /** Origin aus dem Request (https://domain.de) — Fallback: AUTH_URL. */
+  baseUrl?: string | null;
+}
+
+/**
+ * Sammel-Mail „diese Eingangsrechnungen werden fällig". Wird vom Cron
+ * /api/cron/due-incoming-invoices aufgerufen — eine Mail für alle Rechnungen,
+ * nicht eine pro Rechnung. Gibt zurück, ob der Versand geklappt hat; nur dann
+ * markiert der Aufrufer die Rechnungen als benachrichtigt.
+ */
+export async function sendIncomingInvoicesDueEmail(
+  params: IncomingInvoicesDueEmailParams,
+): Promise<boolean> {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    console.warn(
+      `[email] RESEND_API_KEY nicht gesetzt — Fristen-Mail für ${params.invoices.length} Eingangsrechnung(en) übersprungen.`,
+    );
+    return false;
+  }
+  if (params.to.length === 0 || params.invoices.length === 0) return false;
+
+  const resend = new Resend(apiKey);
+  const { from, footer } = await getMailContext("Zahlungen fällig");
+  const listUrl = `${getBaseUrl(params.baseUrl)}/finances/incoming/pay`;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const rows = params.invoices.map((inv) => {
+    const overdue = inv.dueDate.getTime() < today.getTime();
+    return {
+      supplier: inv.supplierName,
+      number: inv.number ?? inv.docNumber,
+      due: formatDateOnly(inv.dueDate) + (overdue ? " (überfällig)" : ""),
+      amount: formatEuro(inv.amount),
+      overdue,
+    };
+  });
+  const total = formatEuro(params.invoices.reduce((s, i) => s + i.amount, 0));
+  const count = params.invoices.length;
+  const headline =
+    count === 1
+      ? "1 Eingangsrechnung wird fällig"
+      : `${count} Eingangsrechnungen werden fällig`;
+
+  const cell = "padding:4px 12px 4px 0;vertical-align:top;";
+  const html = renderLayout(
+    `<h1 style="margin:0 0 16px;font-size:18px;">${escapeHtml(headline)}</h1>
+     <p style="margin:0 0 12px;">
+       Diese geprüften Eingangsrechnungen sind überfällig oder in den nächsten
+       Tagen zu bezahlen — zusammen <strong>${escapeHtml(total)}</strong>.
+     </p>
+     <table style="margin:0 0 20px;border-collapse:collapse;font-size:14px;width:100%;">
+       <tr style="color:#71717a;text-align:left;">
+         <th style="${cell}font-weight:normal;">Lieferant</th>
+         <th style="${cell}font-weight:normal;">Rechnung</th>
+         <th style="${cell}font-weight:normal;">Fällig</th>
+         <th style="${cell}font-weight:normal;text-align:right;">Betrag</th>
+       </tr>
+       ${rows
+         .map(
+           (r) => `<tr>
+         <td style="${cell}">${escapeHtml(r.supplier)}</td>
+         <td style="${cell}">${escapeHtml(r.number)}</td>
+         <td style="${cell}${r.overdue ? "color:#D70F37;" : ""}">${escapeHtml(r.due)}</td>
+         <td style="${cell}text-align:right;white-space:nowrap;">${escapeHtml(r.amount)}</td>
+       </tr>`,
+         )
+         .join("")}
+     </table>
+     <p style="margin:0 0 20px;">
+       <a href="${listUrl}" style="display:inline-block;background:${BUTTON_COLOR};color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:bold;">Zahllauf öffnen</a>
+     </p>`,
+    footer,
+  );
+  const text = [
+    headline,
+    ``,
+    ...rows.map((r) => `${r.supplier} · ${r.number} · fällig ${r.due} · ${r.amount}`),
+    ``,
+    `Summe: ${total}`,
+    `Zahllauf öffnen: ${listUrl}`,
+  ].join("\n");
+
+  try {
+    const result = await resend.emails.send({
+      from,
+      to: params.to,
+      subject: `${headline} — ${total}`,
+      html,
+      text,
+    });
+    if (result.error) {
+      console.error(`[email] Resend-Fehler bei der Fristen-Mail:`, result.error);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error(`[email] Versand fehlgeschlagen:`, err);
+    return false;
+  }
+}
+
 export interface SendDocumentEmailParams {
   kind: "quote" | "invoice" | "orderConfirmation";
   documentNumber: string;

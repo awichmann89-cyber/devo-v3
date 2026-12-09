@@ -3,7 +3,8 @@ import { requireRole, CAN_ADMIN } from "@/lib/auth-helpers";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { InfoHint } from "@/components/ui/info-hint";
-import { FolderTree, Receipt, FileText, FileCheck, Building2, CalendarClock, Mail } from "lucide-react";
+import { FolderTree, Receipt, FileText, FileCheck, Building2, CalendarClock, Mail, Landmark } from "lucide-react";
+import { PaymentAccountsCard, PaymentMethodsCard } from "./payment-settings";
 import { CategoriesTree } from "./categories-tree";
 import { InvoiceNumberForm } from "./invoice-number-form";
 import { ReminderNumberForm } from "./reminder-number-form";
@@ -89,6 +90,17 @@ export default async function SettingsPage() {
     }
   }
 
+  const [paymentAccounts, paymentMethods] = await Promise.all([
+    prisma.paymentAccount.findMany({
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, kind: true, identifier: true, active: true, isDefault: true },
+    }),
+    prisma.paymentMethod.findMany({
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, active: true },
+    }),
+  ]);
+
   return (
     <div className="space-y-4">
       <Tabs defaultValue="categories">
@@ -105,6 +117,9 @@ export default async function SettingsPage() {
           <TabsTrigger value="orderConfirmations">
             <FileCheck className="h-4 w-4" /> Auftragsbestätigungen
           </TabsTrigger>
+          <TabsTrigger value="payments">
+            <Landmark className="h-4 w-4" /> Zahlungen
+          </TabsTrigger>
           <TabsTrigger value="dayfactor">
             <CalendarClock className="h-4 w-4" /> Tage-Faktor
           </TabsTrigger>
@@ -118,6 +133,31 @@ export default async function SettingsPage() {
             <Mail className="h-4 w-4" /> E-Mail
           </TabsTrigger>
         </TabsList>
+
+        <TabsContent value="payments" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                Zahlungskonten
+                <InfoHint text="Konten, von denen Eingangsrechnungen bezahlt werden. Das Standard-Konto ist beim Bezahlen vorausgewählt. Bereits benutzte Konten werden deaktiviert statt gelöscht." />
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PaymentAccountsCard accounts={paymentAccounts} />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                Zahlungswege
+                <InfoHint text="Auf welchem Weg bezahlt wurde. Die Liste erscheint beim „Als bezahlt markieren“ einer Eingangsrechnung." />
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PaymentMethodsCard methods={paymentMethods} />
+            </CardContent>
+          </Card>
+        </TabsContent>
 
         <TabsContent value="categories">
           <Card>

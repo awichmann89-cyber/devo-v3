@@ -1,4 +1,4 @@
-import { BillingUnit, EmploymentType, ExtraCostKind, ProjectKind, ProjectStatus, Role, ServiceItemKind, VehicleKind } from "@prisma/client";
+import { BillingUnit, CostKind, EmploymentType, ExtraCostKind, IncomingInvoiceStatus, PaymentAccountKind, ProjectKind, ProjectStatus, Role, ServiceItemKind, VehicleKind } from "@prisma/client";
 import type { ConflictSeverity } from "@/lib/booking-conflicts";
 
 export function projectKindLabel(kind: ProjectKind): string {
@@ -362,3 +362,104 @@ export function serviceRowLabel(item: {
 }): string {
   return item.externalName?.trim() || item.name;
 }
+
+// ---------- Eingangsrechnungen ----------
+
+export function costKindLabel(kind: CostKind): string {
+  return {
+    FREELANCER: "Freelancer",
+    SUBHIRE: "Zumietung",
+    MERCHANDISE: "Handelsware",
+    TRANSPORT: "Transport",
+    OVERHEAD: "Gemeinkosten",
+    OTHER: "Sonstiges",
+  }[kind];
+}
+
+export function costKindVariant(kind: CostKind): BadgeVariant {
+  return {
+    FREELANCER: "info" as const,
+    SUBHIRE: "subhire" as const,
+    MERCHANDISE: "warning" as const,
+    TRANSPORT: "outline" as const,
+    OVERHEAD: "outline" as const,
+    OTHER: "outline" as const,
+  }[kind];
+}
+
+export const COST_KIND_ORDER: CostKind[] = [
+  "FREELANCER",
+  "SUBHIRE",
+  "MERCHANDISE",
+  "TRANSPORT",
+  "OVERHEAD",
+  "OTHER",
+];
+
+/**
+ * Anzeige-Status einer Eingangsrechnung. „Bezahlt" und „Überfällig" sind keine
+ * gespeicherten Zustände, sondern ergeben sich aus paidAt und dueDate — wie bei
+ * den Ausgangsrechnungen (`invoiceStatus`).
+ */
+export type IncomingInvoiceDisplayStatus =
+  | "inbox"
+  | "open"
+  | "overdue"
+  | "paid"
+  | "rejected";
+
+export function incomingInvoiceStatus(invoice: {
+  status: IncomingInvoiceStatus;
+  paidAt: Date | string | null;
+  dueDate: Date | string | null;
+}): IncomingInvoiceDisplayStatus {
+  if (invoice.status === "REJECTED") return "rejected";
+  if (invoice.paidAt) return "paid";
+  if (invoice.status === "INBOX") return "inbox";
+  if (!invoice.dueDate) return "open";
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const due = new Date(invoice.dueDate);
+  due.setHours(0, 0, 0, 0);
+  return due < today ? "overdue" : "open";
+}
+
+export function incomingInvoiceStatusLabel(status: IncomingInvoiceDisplayStatus): string {
+  return {
+    inbox: "Zu prüfen",
+    open: "Offen",
+    overdue: "Überfällig",
+    paid: "Bezahlt",
+    rejected: "Abgelehnt",
+  }[status];
+}
+
+export function incomingInvoiceStatusVariant(
+  status: IncomingInvoiceDisplayStatus
+): BadgeVariant {
+  return {
+    inbox: "default" as const,
+    open: "info" as const,
+    overdue: "destructive" as const,
+    paid: "success" as const,
+    rejected: "outline" as const,
+  }[status];
+}
+
+export function paymentAccountKindLabel(kind: PaymentAccountKind): string {
+  return {
+    BANK: "Bankkonto",
+    CARD: "Kreditkarte",
+    PAYPAL: "PayPal",
+    CASH: "Barkasse",
+    PRIVATE: "Privat ausgelegt",
+  }[kind];
+}
+
+export const PAYMENT_ACCOUNT_KIND_ORDER: PaymentAccountKind[] = [
+  "BANK",
+  "CARD",
+  "PAYPAL",
+  "CASH",
+  "PRIVATE",
+];

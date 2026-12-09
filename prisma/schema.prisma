@@ -39,6 +39,7 @@ model User {
   createdProjects    Project[]     @relation("ProjectCreator")
   maintainedProjects Project[]     @relation("ProjectMaintainer")
   uploadedFiles      ProjectFile[] @relation("ProjectFileUploader")
+  createdIncomingInvoices IncomingInvoice[] @relation("IncomingInvoiceCreator")
   // Verknüpfte Person aus dem Personalstamm (optional, 1:1)
   person             Person?
 }
@@ -888,6 +889,9 @@ model Person {
   timeEntries       TimeEntry[]
   // Einsätze, bei denen die Person als Fahrer einer Fuhrpark-Einheit geführt ist
   drivenAssignments VehicleAssignment[]
+  // Lieferanten-Eintrag eines Freelancers (optional, 1:1) — verbindet dessen
+  // Eingangsrechnungen mit den Einsätzen aus dem Personalstamm.
+  supplier          Supplier?
 
   @@index([active])
   @@index([employmentType])
@@ -1161,4 +1165,167 @@ model ProjectFile {
   uploadedAt   DateTime @default(now())
 
   @@index([projectId])
+}
+
+// ---------- Finanzen: Eingangsrechnungen ----------
+
+// Kostenart einer Eingangsrechnung. Feste Liste (kein freier Tag), weil die
+// Projekt-Nachkalkulation und der Steuerberater-Export danach gruppieren.
+enum CostKind {
+  FREELANCER // Fremdpersonal
+  SUBHIRE // Zugemietetes Material
+  MERCHANDISE // Handelsware (Wareneinkauf für Verkauf)
+  TRANSPORT // Mietfahrzeuge, Speditionen, Sprit
+  OVERHEAD // Gemeinkosten ohne Projektbezug
+  OTHER
+}
+
+// Lieferant (Kreditor): Vermieter, Händler, Freelancer. Eigener Stamm neben
+// Customer, weil Bankverbindung und Zahlungsziel nur hier gebraucht werden.
+model Supplier {
+  id              String    @id @default(cuid())
+  name            String    @unique
+  contactPerson   String?
+  email           String?
+  phone           String?
+  address         String?
+  // Bankverbindung für den GiroCode. IBAN ohne Leerzeichen, Großbuchstaben.
+  iban            String?
+  bic             String?
+  vatId           String?
+  // ISO-3166-Alpha-2. Ausland ≠ DE ist der Hinweis auf § 13b (Reverse Charge).
+  country         String    @default("DE")
+  // Vorbelegung für neue Rechnungen dieses Lieferanten.
+  defaultCostKind CostKind?
+  // Zahlungsziel in Tagen ab Rechnungsdatum — Vorbelegung der Fälligkeit.
+  paymentTermDays Int?
+  // Optional: der Freelancer aus dem Personalstamm hinter diesem Lieferanten.
+  personId        String?   @unique
+  person          Person?   @relation(fields: [personId], references: [id], onDelete: SetNull)
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  invoices IncomingInvoice[]
+}
+
+enum PaymentAccountKind {
+  BANK
+  CARD
+  PAYPAL
+  CASH
+  PRIVATE // privat ausgelegt — muss erstattet werden
+}
+
+// Konto, von dem bezahlt wird. In den Einstellungen frei pflegbar; benutzte
+// Konten werden deaktiviert statt gelöscht (Restrict an IncomingInvoice).
+model PaymentAccount {
+  id         String             @id @default(cuid())
+  name       String             @unique
+  kind       PaymentAccountKind @default(BANK)
+  // Freie Kennung zur Wiedererkennung (IBAN-Endung, Kartennummer-Endung, …).
+  identifier String?
+  active     Boolean            @default(true)
+  isDefault  Boolean            @default(false)
+  sortOrder  Int                @default(0)
+  createdAt  DateTime           @default(now())
+
+  invoices IncomingInvoice[]
+}
+
+// Zahlungsweg (Überweisung, Lastschrift, Karte, …) — ebenfalls frei pflegbar.
+model PaymentMethod {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  invoices IncomingInvoice[]
+}
+
+// INBOX    = eingegangen, noch nicht geprüft (Felder dürfen fehlen)
+// APPROVED = geprüft und zur Zahlung freigegeben
+// REJECTED = abgelehnt (Dublette, falscher Empfänger, …) — zählt nirgends mit
+// „Bezahlt" ist kein Status, sondern ergibt sich aus paidAt (wie bei Invoice).
+enum IncomingInvoiceStatus {
+  INBOX
+  APPROVED
+  REJECTED
+}
+
+enum IncomingInvoiceSource {
+  UPLOAD // Datei in der App hochgeladen
+  MANUAL // ohne Datei von Hand erfasst
+  EMAIL // über das Eingangspostfach (Schritt 3)
+}
+
+// Eingangsrechnung eines Lieferanten. Fast alle Fachfelder sind optional,
+// damit ein frisch hochgeladenes PDF sofort als INBOX-Eintrag existieren kann;
+// die Pflichtfelder erzwingt erst die Prüfung (Status APPROVED).
+model IncomingInvoice {
+  id        String @id @default(cuid())
+  // Fortlaufende interne Belegnummer „ER-JAHR-NNNN" — verbindet später die
+  // Excel-Zeile des Steuerberater-Exports mit der PDF-Datei.
+  docNumber String @unique
+
+  supplierId String?
+  supplier   Supplier?             @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  // Rechnungsnummer des Lieferanten
+  number     String?
+  costKind   CostKind?
+  status     IncomingInvoiceStatus @default(INBOX)
+  source     IncomingInvoiceSource @default(UPLOAD)
+
+  invoiceDate        DateTime?
+  receivedAt         DateTime  @default(now())
+  dueDate            DateTime?
+  servicePeriodStart DateTime?
+  servicePeriodEnd   DateTime?
+
+  totalNet      Decimal? @db.Decimal(12, 2)
+  totalVat      Decimal? @db.Decimal(12, 2)
+  totalGross    Decimal? @db.Decimal(12, 2)
+  // Steuersatz in Prozent; null bei gemischten Sätzen.
+  vatPercent    Decimal? @db.Decimal(5, 2)
+  // § 13b UStG: Steuerschuld liegt bei uns (ausländischer Lieferant).
+  reverseCharge Boolean  @default(false)
+
+  skontoPercent Decimal?  @db.Decimal(5, 2)
+  skontoUntil   DateTime?
+
+  // Abweichender Verwendungszweck für die Überweisung; leer = Rechnungsnummer.
+  paymentReference String?
+  notes            String?
+
+  // Original-Beleg im Blob-Store (unverändert, GoBD). sha256 dient dem
+  // Dubletten-Schutz beim Upload und später als Nachweis im Export.
+  fileName     String?
+  mimeType     String?
+  sizeBytes    Int?
+  blobUrl      String?
+  blobPathname String?
+  sha256       String?
+
+  paidAt           DateTime?
+  // Tatsächlich gezahlter Betrag (weicht bei Skonto vom Brutto ab).
+  paidAmount       Decimal?        @db.Decimal(12, 2)
+  paymentAccountId String?
+  paymentAccount   PaymentAccount? @relation(fields: [paymentAccountId], references: [id], onDelete: Restrict)
+  paymentMethodId  String?
+  paymentMethod    PaymentMethod?  @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+
+  // Zeitpunkt der Fristen-Mail (Cron /api/cron/due-incoming-invoices).
+  dueNotifiedAt DateTime?
+
+  createdById String?
+  createdBy   User?    @relation("IncomingInvoiceCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status])
+  @@index([supplierId])
+  @@index([dueDate])
+  @@index([paidAt])
+  @@index([sha256])
 }

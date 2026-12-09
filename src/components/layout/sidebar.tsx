@@ -21,6 +21,8 @@ import {
   ListTodo,
   UserRound,
   Caravan,
+  Inbox,
+  Factory,
   X,
 } from "lucide-react";
 import { useMobileNav } from "@/components/layout/mobile-nav-context";
@@ -56,7 +58,8 @@ const SECTIONS: NavSection[] = [
     items: [
       { href: "/finances/quotes", label: "Angebote", icon: FileText },
       { href: "/finances/pending", label: "Zu fakturieren", icon: AlertCircle },
-      { href: "/finances/invoices", label: "Rechnungen", icon: Receipt },
+      { href: "/finances/invoices", label: "Ausgangsrechnungen", icon: Receipt },
+      { href: "/finances/incoming", label: "Eingangsrechnungen", icon: Inbox },
       { href: "/finances/forecast", label: "Forecast", icon: TrendingUp },
     ],
   },
@@ -64,6 +67,7 @@ const SECTIONS: NavSection[] = [
     label: "Stammdaten",
     items: [
       { href: "/customers", label: "Kunden", icon: Building2 },
+      { href: "/suppliers", label: "Lieferanten", icon: Factory },
       { href: "/material", label: "Material", icon: Boxes },
       { href: "/services", label: "Personal & Transport", icon: Truck },
     ],
