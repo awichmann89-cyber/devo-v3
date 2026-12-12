@@ -57,6 +57,7 @@ import {
 import { GiroCode } from "../giro-code";
 import { MarkPaidDialog } from "../mark-paid-dialog";
 import { AllocationCard } from "./allocation-card";
+import { ExtractedLinesTable, ExtractionCard } from "./extraction-card";
 import type {
   AllocationProjectOption,
   AllocationSuggestion,
@@ -328,6 +329,13 @@ export function InvoiceDetail({
             <span className="num">{invoice.docNumber}</span> · eingegangen am{" "}
             {formatDate(invoice.receivedAt)}
             {invoice.source === "MANUAL" && " · ohne Beleg erfasst"}
+            {invoice.inboundFrom && (
+              <>
+                {" "}
+                · per E-Mail von {invoice.inboundFrom}
+                {invoice.inboundSubject && ` („${invoice.inboundSubject}“)`}
+              </>
+            )}
           </>
         }
         actions={
@@ -416,6 +424,12 @@ export function InvoiceDetail({
         </Card>
 
         <div className="space-y-4">
+          <ExtractionCard
+            invoice={invoice}
+            canWrite={canWrite}
+            showLines={invoice.mimeType === "application/pdf" || !!invoice.mimeType?.startsWith("image/")}
+          />
+
           {/* ---------- Rechnungsdaten ---------- */}
           <Card>
             <CardHeader>
@@ -846,12 +860,24 @@ function DocumentPreview({ invoice }: { invoice: IncomingInvoiceVM }) {
       />
     );
   }
+  // E-Rechnung als XML: Es gibt kein Bild des Belegs — die Positionen aus den
+  // strukturierten Daten sind die lesbare Ansicht.
+  if (invoice.extraction && invoice.extraction.lines.length > 0) {
+    return (
+      <div className="space-y-2">
+        <p className="text-sm text-muted-foreground">
+          E-Rechnung ohne Bildansicht. Das sind die Positionen aus den Rechnungsdaten:
+        </p>
+        <ExtractedLinesTable lines={invoice.extraction.lines} />
+      </div>
+    );
+  }
   return (
     <EmptyState
       bare
       icon={FileText}
       title="Für dieses Format gibt es keine Vorschau"
-      hint="E-Rechnungen im XML-Format werden in einem späteren Schritt lesbar dargestellt. Bis dahin lässt sich die Datei in einem neuen Tab öffnen."
+      hint="Die Datei lässt sich in einem neuen Tab öffnen."
     />
   );
 }

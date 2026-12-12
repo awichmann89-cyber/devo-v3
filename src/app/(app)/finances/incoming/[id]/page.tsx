@@ -40,7 +40,7 @@ export default async function IncomingInvoicePage({
       // Nach dem Speichern liefert der Server frische Daten — der Key setzt
       // das Formular dann auf den gespeicherten Stand zurück.
       key={`${invoice.id}-${invoice.updatedAt.getTime()}`}
-      invoice={toIncomingInvoiceVM(invoice)}
+      invoice={toIncomingInvoiceVM(invoice, true)}
       suppliers={suppliers}
       persons={persons}
       projects={projects}

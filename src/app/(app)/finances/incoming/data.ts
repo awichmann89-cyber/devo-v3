@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import type {
   AllocationProjectOption,
   AllocationSuggestion,
+  InboundEmailNoticeVM,
   PaymentAccountOption,
   PaymentMethodOption,
   SupplierOption,
@@ -184,4 +185,28 @@ export async function loadAllocationSuggestions(invoice: {
             ? "1 geplanter Einsatz"
             : `${count} geplante Einsätze`,
     }));
+}
+
+/** So lange bleiben Mails ohne Beleg in der Hinweisliste stehen. */
+const NOTICE_DAYS = 30;
+
+/** Postfach-Mails, aus denen kein Beleg entstand und die niemand ausgeblendet hat. */
+export async function loadInboundNotices(): Promise<InboundEmailNoticeVM[]> {
+  const mails = await prisma.inboundEmail.findMany({
+    where: {
+      status: { in: ["NO_ATTACHMENT", "FAILED"] },
+      dismissedAt: null,
+      receivedAt: { gte: new Date(Date.now() - NOTICE_DAYS * 86_400_000) },
+    },
+    orderBy: { receivedAt: "desc" },
+    take: 20,
+  });
+  return mails.map((n) => ({
+    id: n.id,
+    fromAddress: n.fromAddress,
+    subject: n.subject,
+    receivedAt: n.receivedAt.toISOString(),
+    failed: n.status === "FAILED",
+    note: n.note,
+  }));
 }

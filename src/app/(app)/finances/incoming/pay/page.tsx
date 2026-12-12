@@ -22,7 +22,7 @@ export default async function PayRunPage() {
 
   return (
     <PayRun
-      invoices={invoices.map(toIncomingInvoiceVM)}
+      invoices={invoices.map((inv) => toIncomingInvoiceVM(inv))}
       accounts={options.accounts}
       methods={options.methods}
     />

@@ -3,8 +3,14 @@ import type {
   Prisma,
   IncomingInvoiceSource,
   IncomingInvoiceStatus,
+  InvoiceExtractionMethod,
   PaymentAccountKind,
 } from "@prisma/client";
+import {
+  EXTRACTION_STALE_MS,
+  parseStoredExtraction,
+  type StoredExtraction,
+} from "@/lib/invoice-extraction/types";
 
 /** Serialisierbare Sicht einer Eingangsrechnung für Client-Komponenten. */
 export interface IncomingInvoiceVM {
@@ -41,6 +47,28 @@ export interface IncomingInvoiceVM {
   paymentMethodName: string | null;
   /** Aufteilung des Nettobetrags auf Projekte bzw. Gemeinkosten. */
   allocations: CostAllocationVM[];
+  /** Absender und Betreff, wenn der Beleg über das Postfach kam. */
+  inboundFrom: string | null;
+  inboundSubject: string | null;
+  /**
+   * Stand der automatischen Erkennung. „running“ nur, solange die Erkennung
+   * nicht als abgebrochen gilt; „none“ = nicht ausgelesen.
+   */
+  extractionState: "none" | "running" | "done" | "failed";
+  extractionMethod: InvoiceExtractionMethod | null;
+  extractionError: string | null;
+  /** Erkannte Daten; in Listen weggelassen (null). */
+  extraction: StoredExtraction | null;
+}
+
+/** Mail aus dem Eingangspostfach, aus der kein Beleg entstand. */
+export interface InboundEmailNoticeVM {
+  id: string;
+  fromAddress: string;
+  subject: string | null;
+  receivedAt: string;
+  failed: boolean;
+  note: string | null;
 }
 
 export interface CostAllocationVM {
@@ -103,6 +131,7 @@ export const INCOMING_INVOICE_INCLUDE = {
   supplier: { select: { name: true, iban: true, bic: true } },
   paymentAccount: { select: { name: true } },
   paymentMethod: { select: { name: true } },
+  inboundEmail: { select: { fromAddress: true, subject: true } },
   allocations: {
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     select: {
@@ -122,8 +151,29 @@ type Row = Prisma.IncomingInvoiceGetPayload<{ include: typeof INCOMING_INVOICE_I
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 const num = (d: { toString(): string } | null) => (d !== null ? Number(d) : null);
 
-export function toIncomingInvoiceVM(inv: Row): IncomingInvoiceVM {
+function extractionState(inv: Row): IncomingInvoiceVM["extractionState"] {
+  if (inv.extractionStatus === "DONE") return "done";
+  if (inv.extractionStatus === "FAILED") return "failed";
+  if (inv.extractionStatus === "NONE") return "none";
+  const started = inv.extractionStartedAt?.getTime() ?? 0;
+  return Date.now() - started < EXTRACTION_STALE_MS ? "running" : "failed";
+}
+
+/**
+ * @param withExtraction Erkannte Daten mitgeben — nur für die Detailansicht;
+ *   Listen brauchen die Positionen nicht.
+ */
+export function toIncomingInvoiceVM(inv: Row, withExtraction = false): IncomingInvoiceVM {
+  const state = extractionState(inv);
   return {
+    inboundFrom: inv.inboundEmail?.fromAddress ?? null,
+    inboundSubject: inv.inboundEmail?.subject ?? null,
+    extractionState: state,
+    extractionMethod: inv.extractionMethod,
+    extractionError:
+      inv.extractionError ??
+      (state === "failed" ? "Die Erkennung wurde nicht abgeschlossen." : null),
+    extraction: withExtraction ? parseStoredExtraction(inv.extraction) : null,
     id: inv.id,
     docNumber: inv.docNumber,
     supplierId: inv.supplierId,

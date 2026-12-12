@@ -1268,6 +1268,49 @@ enum IncomingInvoiceSource {
   EMAIL // über das Eingangspostfach (Schritt 3)
 }
 
+// Stand der automatischen Erkennung eines Belegs.
+enum InvoiceExtractionStatus {
+  NONE // nicht versucht (von Hand erfasst oder Erkennung nicht eingerichtet)
+  PENDING // läuft gerade
+  DONE
+  FAILED
+}
+
+enum InvoiceExtractionMethod {
+  E_INVOICE // strukturierte Daten aus XRechnung/ZUGFeRD
+  AI // per KI aus PDF oder Foto gelesen
+}
+
+enum InboundEmailStatus {
+  PROCESSING
+  PROCESSED // mindestens ein Beleg angelegt
+  NO_ATTACHMENT // kein verwertbarer Anhang
+  FAILED
+}
+
+// Eine über das Eingangspostfach empfangene E-Mail (Resend Inbound). Hält fest,
+// woher ein Beleg kam, macht den Webhook idempotent (resendEmailId) und zeigt
+// Mails, aus denen kein Beleg entstand.
+model InboundEmail {
+  id            String             @id @default(cuid())
+  resendEmailId String             @unique
+  messageId     String?
+  fromAddress   String
+  subject       String?
+  receivedAt    DateTime           @default(now())
+  status        InboundEmailStatus @default(PROCESSING)
+  // Was mit den Anhängen passiert ist (übersprungen, Dublette, Fehler).
+  note          String?
+  // Vom Nutzer aus der Hinweisliste ausgeblendet.
+  dismissedAt   DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  invoices IncomingInvoice[]
+
+  @@index([status])
+}
+
 // Eingangsrechnung eines Lieferanten. Fast alle Fachfelder sind optional,
 // damit ein frisch hochgeladenes PDF sofort als INBOX-Eintrag existieren kann;
 // die Pflichtfelder erzwingt erst die Prüfung (Status APPROVED).
@@ -1326,6 +1369,19 @@ model IncomingInvoice {
   // Zeitpunkt der Fristen-Mail (Cron /api/cron/due-incoming-invoices).
   dueNotifiedAt DateTime?
 
+  // E-Mail, mit der der Beleg ankam (nur source = EMAIL).
+  inboundEmailId String?
+  inboundEmail   InboundEmail? @relation(fields: [inboundEmailId], references: [id], onDelete: SetNull)
+
+  // Automatische Erkennung: Stand, Verfahren und das Roh-Ergebnis (erkannte
+  // Felder, Lieferantendaten, Positionen) als JSON — siehe
+  // src/lib/invoice-extraction/types.ts.
+  extractionStatus    InvoiceExtractionStatus  @default(NONE)
+  extractionMethod    InvoiceExtractionMethod?
+  extraction          Json?
+  extractionError     String?
+  extractionStartedAt DateTime?
+
   createdById String?
   createdBy   User?    @relation("IncomingInvoiceCreator", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt   DateTime @default(now())
@@ -1339,6 +1395,7 @@ model IncomingInvoice {
   @@index([dueDate])
   @@index([paidAt])
   @@index([sha256])
+  @@index([inboundEmailId])
 }
 
 // Anteil einer Eingangsrechnung, der einem Projekt (oder den Gemeinkosten)

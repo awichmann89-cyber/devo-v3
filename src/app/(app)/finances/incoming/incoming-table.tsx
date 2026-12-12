@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CostKind } from "@prisma/client";
@@ -43,8 +43,10 @@ import {
 import { daysUntil, dueLabel } from "@/lib/incoming-invoices";
 import { createManualIncomingInvoice, deleteIncomingInvoice } from "./actions";
 import { InvoiceUploadZone } from "./upload-zone";
+import { InboxPanel } from "./inbox-panel";
 import { MarkPaidDialog } from "./mark-paid-dialog";
 import type {
+  InboundEmailNoticeVM,
   IncomingInvoiceVM,
   PaymentAccountOption,
   PaymentMethodOption,
@@ -68,14 +70,27 @@ export function IncomingTable({
   rows,
   accounts,
   methods,
+  inboxAddress,
+  inboundNotices,
   canWrite,
 }: {
   rows: IncomingInvoiceVM[];
   accounts: PaymentAccountOption[];
   methods: PaymentMethodOption[];
+  /** Adresse des Eingangspostfachs; null = nicht eingerichtet. */
+  inboxAddress: string | null;
+  inboundNotices: InboundEmailNoticeVM[];
   canWrite: boolean;
 }) {
   const router = useRouter();
+
+  // Solange Belege im Hintergrund ausgelesen werden, die Liste nachladen.
+  const extracting = rows.some((r) => r.extractionState === "running");
+  useEffect(() => {
+    if (!extracting) return;
+    const timer = setInterval(() => router.refresh(), 5000);
+    return () => clearInterval(timer);
+  }, [extracting, router]);
   const [search, setSearch] = useListSearch("incoming-invoices");
   const [statuses, setStatuses] = useState<Set<string>>(() => new Set(DEFAULT_STATUSES));
   const [kinds, setKinds] = useState<Set<string>>(() => new Set());
@@ -189,6 +204,9 @@ export function IncomingTable({
   return (
     <div className="space-y-4">
       {canWrite && <InvoiceUploadZone />}
+      {inboxAddress && (
+        <InboxPanel address={inboxAddress} notices={inboundNotices} canWrite={canWrite} />
+      )}
 
       <StatTileGrid className="lg:grid-cols-5">
         <StatTile
@@ -401,6 +419,12 @@ function InvoiceRow({
           <span className="font-medium">{inv.supplierName}</span>
         ) : (
           <span className="text-muted-foreground">{inv.fileName ?? "noch nicht zugeordnet"}</span>
+        )}
+        {inv.extractionState === "running" && (
+          <div className="text-[11px] text-muted-foreground">wird ausgelesen …</div>
+        )}
+        {inv.inboundFrom && (
+          <div className="text-[11px] text-muted-foreground">per E-Mail von {inv.inboundFrom}</div>
         )}
         {inv.reverseCharge && (
           <div className="text-[11px] text-muted-foreground">§ 13b · Reverse Charge</div>

@@ -19,6 +19,14 @@ export function isAllowedInvoiceType(contentType: string): boolean {
   return INVOICE_UPLOAD_ACCEPT.split(",").includes(contentType);
 }
 
+/**
+ * Adresse des Eingangspostfachs (Env INVOICE_INBOX_ADDRESS), kleingeschrieben.
+ * null = Empfang per E-Mail ist für diese Instanz nicht eingerichtet.
+ */
+export function inboxAddress(): string | null {
+  return process.env.INVOICE_INBOX_ADDRESS?.trim().toLowerCase() || null;
+}
+
 /** Ganze Tage von heute bis zum Datum (negativ = überfällig), tagesgenau. */
 export function daysUntil(date: Date | string): number {
   const today = new Date();

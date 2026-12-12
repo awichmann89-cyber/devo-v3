@@ -2,12 +2,18 @@
 
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { Prisma } from "@prisma/client";
 import { del, head } from "@vercel/blob";
 import { generateClientTokenFromReadWriteToken } from "@vercel/blob/client";
 import { prisma } from "@/lib/prisma";
 import { requireRole, CAN_WRITE } from "@/lib/auth-helpers";
 import { safeBlobName } from "@/lib/project-files";
+import { createIncomingInvoice } from "@/lib/incoming-invoice-store";
+import { runInvoiceExtraction } from "@/lib/invoice-extraction/run";
+import { EXTRACTION_STALE_MS, parseStoredExtraction } from "@/lib/invoice-extraction/types";
+import { isAiExtractionConfigured } from "@/lib/invoice-extraction/ai";
+import { isValidIban, normalizeIban } from "@/lib/giro-code";
 import {
   INCOMING_INVOICE_BLOB_PREFIX,
   MAX_INVOICE_UPLOAD_BYTES,
@@ -26,45 +32,6 @@ function revalidate(id?: string) {
   revalidatePath("/finances/incoming/pay");
   if (id) revalidatePath(`/finances/incoming/${id}`);
   revalidatePath("/suppliers");
-}
-
-/**
- * Nächste Belegnummer „ER-JAHR-NNNN". Die Nummer wird aus dem höchsten
- * vorhandenen Eintrag des Jahres abgeleitet; zwei gleichzeitige Uploads können
- * dieselbe Nummer ziehen — der Unique-Index fängt das ab und `createWithDocNumber`
- * versucht es erneut.
- */
-async function nextDocNumber(offset = 0): Promise<string> {
-  const prefix = `ER-${new Date().getFullYear()}-`;
-  const last = await prisma.incomingInvoice.findFirst({
-    where: { docNumber: { startsWith: prefix } },
-    orderBy: { docNumber: "desc" },
-    select: { docNumber: true },
-  });
-  const lastSeq = last ? Number(last.docNumber.slice(prefix.length)) || 0 : 0;
-  return `${prefix}${String(lastSeq + 1 + offset).padStart(4, "0")}`;
-}
-
-async function createWithDocNumber(
-  data: Omit<Prisma.IncomingInvoiceUncheckedCreateInput, "docNumber">
-): Promise<{ id: string; docNumber: string }> {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const docNumber = await nextDocNumber(attempt);
-    try {
-      return await prisma.incomingInvoice.create({
-        data: { ...data, docNumber },
-        select: { id: true, docNumber: true },
-      });
-    } catch (e) {
-      const isDocNumberClash =
-        e instanceof Prisma.PrismaClientKnownRequestError &&
-        e.code === "P2002" &&
-        Array.isArray(e.meta?.target) &&
-        e.meta.target.includes("docNumber");
-      if (!isDocNumberClash) throw e;
-    }
-  }
-  throw new Error("Belegnummer konnte nicht vergeben werden — bitte erneut versuchen.");
 }
 
 // ---------- Upload ----------
@@ -152,7 +119,7 @@ export async function registerIncomingInvoiceUpload(blob: {
   const fileName =
     blob.name.trim().slice(0, 255) || meta.pathname.split("/").pop() || "Beleg";
 
-  const created = await createWithDocNumber({
+  const created = await createIncomingInvoice({
     source: "UPLOAD",
     status: "INBOX",
     fileName,
@@ -161,8 +128,13 @@ export async function registerIncomingInvoiceUpload(blob: {
     blobUrl: meta.url,
     blobPathname: meta.pathname,
     sha256,
+    // Die Erkennung läuft nach der Antwort weiter; die Prüfansicht zeigt den
+    // Stand und lädt nach, sobald die Felder gefüllt sind.
+    extractionStatus: "PENDING",
+    extractionStartedAt: new Date(),
     createdById: session.user.id,
   });
+  after(() => runInvoiceExtraction(created.id));
   revalidate();
   return created;
 }
@@ -184,6 +156,113 @@ export async function discardOrphanedInvoiceUpload(url: string) {
   });
   if (used > 0) return;
   await del(meta.url).catch(() => null);
+}
+
+// ---------- Erkennung ----------
+
+/**
+ * Startet die Erkennung erneut — etwa nach einem Fehler. Füllt nur Felder,
+ * die noch leer sind.
+ */
+export async function rerunInvoiceExtraction(
+  id: string
+): Promise<{ status: "DONE" | "FAILED" | "NONE"; error: string | null }> {
+  await requireRole(CAN_WRITE);
+  const inv = await prisma.incomingInvoice.findUnique({
+    where: { id },
+    select: { blobUrl: true, extractionStatus: true, extractionStartedAt: true },
+  });
+  if (!inv) throw new Error("Rechnung nicht gefunden");
+  if (!inv.blobUrl) throw new Error("Zu diesem Eintrag gibt es keinen Beleg");
+  const running =
+    inv.extractionStatus === "PENDING" &&
+    inv.extractionStartedAt !== null &&
+    Date.now() - inv.extractionStartedAt.getTime() < EXTRACTION_STALE_MS;
+  if (running) throw new Error("Die Erkennung läuft bereits");
+
+  await runInvoiceExtraction(id);
+  revalidate(id);
+  const after = await prisma.incomingInvoice.findUnique({
+    where: { id },
+    select: { extractionStatus: true, extractionError: true },
+  });
+  if (after?.extractionStatus === "DONE") return { status: "DONE", error: null };
+  if (after?.extractionStatus === "FAILED") {
+    return { status: "FAILED", error: after.extractionError };
+  }
+  return {
+    status: "NONE",
+    error: isAiExtractionConfigured()
+      ? null
+      : "Der Beleg ist keine E-Rechnung, und die KI-Erkennung ist nicht eingerichtet.",
+  };
+}
+
+/**
+ * Legt aus den erkannten Rechnungssteller-Daten einen Lieferanten an und
+ * trägt ihn an der Rechnung ein.
+ */
+export async function createSupplierFromExtraction(id: string): Promise<{ name: string }> {
+  await requireRole(CAN_WRITE);
+  const inv = await prisma.incomingInvoice.findUnique({
+    where: { id },
+    select: { status: true, supplierId: true, extraction: true, costKind: true },
+  });
+  if (!inv) throw new Error("Rechnung nicht gefunden");
+  if (inv.supplierId) throw new Error("Die Rechnung hat bereits einen Lieferanten");
+  const seller = parseStoredExtraction(inv.extraction)?.seller;
+  const name = seller?.name?.trim().slice(0, 200);
+  if (!seller || !name) throw new Error("Auf dem Beleg wurde kein Lieferant erkannt");
+
+  const iban = normalizeIban(seller.iban);
+  const address = [seller.street, [seller.zip, seller.city].filter(Boolean).join(" ")]
+    .filter(Boolean)
+    .join("\n");
+  const country = seller.country?.trim().toUpperCase();
+
+  let supplier;
+  try {
+    supplier = await prisma.supplier.create({
+      data: {
+        name,
+        contactPerson: seller.contactPerson?.trim().slice(0, 200) || null,
+        email: seller.email?.trim().slice(0, 200) || null,
+        phone: seller.phone?.trim().slice(0, 100) || null,
+        address: address.slice(0, 500) || null,
+        // Eine falsch gelesene IBAN lieber weglassen als falsch überweisen.
+        iban: iban && isValidIban(iban) ? iban : null,
+        bic: seller.bic?.replace(/\s+/g, "").toUpperCase().slice(0, 11) || null,
+        vatId: seller.vatId?.replace(/\s+/g, "").toUpperCase().slice(0, 30) || null,
+        country: country && /^[A-Z]{2}$/.test(country) ? country : "DE",
+      },
+      select: { id: true, name: true },
+    });
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      throw new Error(
+        `Einen Lieferanten „${name}“ gibt es schon — bitte oben im Formular auswählen.`
+      );
+    }
+    throw e;
+  }
+  await prisma.incomingInvoice.update({
+    where: { id },
+    data: { supplierId: supplier.id },
+    select: { id: true },
+  });
+  revalidate(id);
+  return { name: supplier.name };
+}
+
+/** Blendet eine Postfach-Mail ohne Beleg aus der Hinweisliste aus. */
+export async function dismissInboundEmail(id: string) {
+  await requireRole(CAN_WRITE);
+  await prisma.inboundEmail.update({
+    where: { id },
+    data: { dismissedAt: new Date() },
+    select: { id: true },
+  });
+  revalidate();
 }
 
 // ---------- Stammfelder ----------
@@ -235,7 +314,7 @@ export async function createManualIncomingInvoice(
 ): Promise<{ id: string; docNumber: string }> {
   const session = await requireRole(CAN_WRITE);
   const data = normalize(input);
-  const created = await createWithDocNumber({
+  const created = await createIncomingInvoice({
     ...data,
     source: "MANUAL",
     status: "INBOX",
