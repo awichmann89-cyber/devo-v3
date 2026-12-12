@@ -22,6 +22,7 @@ import {
   UserRound,
   Caravan,
   Inbox,
+  Landmark,
   Factory,
   X,
 } from "lucide-react";
@@ -60,6 +61,7 @@ const SECTIONS: NavSection[] = [
       { href: "/finances/pending", label: "Zu fakturieren", icon: AlertCircle },
       { href: "/finances/invoices", label: "Ausgangsrechnungen", icon: Receipt },
       { href: "/finances/incoming", label: "Eingangsrechnungen", icon: Inbox },
+      { href: "/finances/tax", label: "Umsatzsteuer", icon: Landmark },
       { href: "/finances/forecast", label: "Forecast", icon: TrendingUp },
     ],
   },

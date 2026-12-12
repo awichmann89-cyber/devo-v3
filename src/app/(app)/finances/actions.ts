@@ -41,6 +41,17 @@ export async function setInvoicePrepayment(
  */
 export async function setInvoicePaid(invoiceId: string, paidAt: Date | null) {
   await requireRole(CAN_WRITE);
+  // Der Zahlungseingang ist Grundlage einer abgegebenen Voranmeldung — er
+  // darf sich danach nicht mehr stillschweigend ändern.
+  const current = await prisma.invoice.findUnique({
+    where: { id: invoiceId },
+    select: { vatReturn: { select: { periodKey: true } } },
+  });
+  if (current?.vatReturn) {
+    throw new Error(
+      `Der Zahlungseingang steckt in der abgegebenen Umsatzsteuer-Voranmeldung ${current.vatReturn.periodKey}. Erst dort die Abgabe zurücknehmen.`
+    );
+  }
   const inv = await prisma.invoice.update({
     where: { id: invoiceId },
     data: { paidAt },

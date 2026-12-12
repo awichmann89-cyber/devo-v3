@@ -308,6 +308,37 @@ async function dueReminderReset(
   return same ? {} : { dueNotifiedAt: null };
 }
 
+/**
+ * Steckt die Rechnung in einer abgegebenen Umsatzsteuer-Voranmeldung, dürfen
+ * sich die Angaben, aus denen die Vorsteuer stammt, nicht mehr ändern.
+ */
+async function assertVatFieldsUnchanged(id: string, data: ReturnType<typeof normalize>) {
+  const current = await prisma.incomingInvoice.findUnique({
+    where: { id },
+    select: {
+      invoiceDate: true,
+      totalNet: true,
+      totalVat: true,
+      totalGross: true,
+      reverseCharge: true,
+      vatReturn: { select: { periodKey: true } },
+    },
+  });
+  if (!current?.vatReturn) return;
+  const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  const changed =
+    (current.invoiceDate?.getTime() ?? null) !== (data.invoiceDate?.getTime() ?? null) ||
+    num(current.totalNet) !== data.totalNet ||
+    num(current.totalVat) !== data.totalVat ||
+    num(current.totalGross) !== data.totalGross ||
+    current.reverseCharge !== data.reverseCharge;
+  if (changed) {
+    throw new Error(
+      `Die Rechnung steckt in der abgegebenen Umsatzsteuer-Voranmeldung ${current.vatReturn.periodKey} — Datum und Beträge lassen sich erst ändern, wenn dort die Abgabe zurückgenommen ist.`
+    );
+  }
+}
+
 /** Rechnung ohne Datei von Hand erfassen (z.B. Papierbeleg, Abo-Abbuchung). */
 export async function createManualIncomingInvoice(
   input: unknown
@@ -327,6 +358,7 @@ export async function createManualIncomingInvoice(
 export async function updateIncomingInvoice(id: string, input: unknown) {
   await requireRole(CAN_WRITE);
   const data = normalize(input);
+  await assertVatFieldsUnchanged(id, data);
   const reset = await dueReminderReset(id, data.dueDate);
   await prisma.incomingInvoice.update({
     where: { id },
@@ -373,6 +405,7 @@ export async function approveIncomingInvoice(id: string, input: unknown) {
     );
   }
 
+  await assertVatFieldsUnchanged(id, data);
   const reset = await dueReminderReset(id, data.dueDate);
   await prisma.incomingInvoice.update({
     where: { id },
@@ -387,9 +420,14 @@ export async function setIncomingInvoiceRejected(id: string, rejected: boolean) 
   await requireRole(CAN_WRITE);
   const inv = await prisma.incomingInvoice.findUnique({
     where: { id },
-    select: { paidAt: true },
+    select: { paidAt: true, vatReturn: { select: { periodKey: true } } },
   });
   if (!inv) throw new Error("Rechnung nicht gefunden");
+  if (inv.vatReturn) {
+    throw new Error(
+      `Die Rechnung steckt in der abgegebenen Umsatzsteuer-Voranmeldung ${inv.vatReturn.periodKey} — erst dort die Abgabe zurücknehmen.`
+    );
+  }
   if (rejected && inv.paidAt) {
     throw new Error("Eine bezahlte Rechnung kann nicht abgelehnt werden.");
   }

@@ -488,6 +488,10 @@ function MarkPaidDialog({
             onChange={(e) => setDate(e.target.value)}
             autoFocus
           />
+          <p className="text-xs text-muted-foreground">
+            Tag des Geldeingangs laut Kontoauszug — er bestimmt, in welchem Zeitraum die
+            Umsatzsteuer fällig wird (Ist-Versteuerung).
+          </p>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={pending}>

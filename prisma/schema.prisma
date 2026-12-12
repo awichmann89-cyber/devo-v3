@@ -678,10 +678,16 @@ model Invoice {
   // Eingangsrechnungs-Anteile, die ausdrücklich dieser Rechnung zugeordnet sind
   costAllocations CostAllocation[]
 
+  // Abgegebene Umsatzsteuer-Voranmeldung, in der der Zahlungseingang gezählt
+  // wurde (Ist-Versteuerung). Null = noch in keiner abgegebenen Voranmeldung.
+  vatReturnId String?
+  vatReturn   VatReturn? @relation(fields: [vatReturnId], references: [id], onDelete: SetNull)
+
   @@index([projectId])
   @@index([date])
   @@index([paidAt])
   @@index([relatedInvoiceId])
+  @@index([vatReturnId])
 }
 
 // Angebot an einem Projekt — eigenständige Nummer, Gültigkeit/Ablaufdatum statt Fälligkeit.
@@ -1382,6 +1388,10 @@ model IncomingInvoice {
   extractionError     String?
   extractionStartedAt DateTime?
 
+  // Abgegebene Umsatzsteuer-Voranmeldung, in der die Vorsteuer gezählt wurde.
+  vatReturnId String?
+  vatReturn   VatReturn? @relation(fields: [vatReturnId], references: [id], onDelete: SetNull)
+
   createdById String?
   createdBy   User?    @relation("IncomingInvoiceCreator", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt   DateTime @default(now())
@@ -1396,6 +1406,8 @@ model IncomingInvoice {
   @@index([paidAt])
   @@index([sha256])
   @@index([inboundEmailId])
+  @@index([vatReturnId])
+  @@index([invoiceDate])
 }
 
 // Anteil einer Eingangsrechnung, der einem Projekt (oder den Gemeinkosten)
@@ -1423,4 +1435,65 @@ model CostAllocation {
   @@index([incomingInvoiceId])
   @@index([projectId])
   @@index([invoiceId])
+}
+
+// ---------------------------------------------------------------------------
+// Umsatzsteuer
+// ---------------------------------------------------------------------------
+
+enum VatInterval {
+  MONTH
+  QUARTER
+}
+
+// Abgabe-Rhythmus der Umsatzsteuer-Voranmeldung. Das Finanzamt legt ihn je
+// Kalenderjahr fest; eine Regel gilt ab ihrem Jahr, bis eine spätere greift.
+// Ohne Regel: monatlich, ohne Dauerfristverlängerung.
+model VatPeriodRule {
+  id        String      @id @default(cuid())
+  fromYear  Int         @unique
+  interval  VatInterval
+  // Dauerfristverlängerung: Abgabe einen Monat später.
+  extension Boolean     @default(false)
+  createdAt DateTime    @default(now())
+}
+
+// Eine als abgegeben markierte Voranmeldung. Offene Zeiträume werden nicht
+// gespeichert, sondern live berechnet. Beim Abgeben werden die gezählten
+// Rechnungen über vatReturnId festgeschrieben; was danach noch für den
+// Zeitraum auftaucht, zählt im nächsten offenen Zeitraum mit.
+model VatReturn {
+  id          String   @id @default(cuid())
+  // „2026-11“ (Monat) bzw. „2026-Q4“ (Quartal)
+  periodKey   String   @unique
+  // Erster und letzter Tag des Zeitraums als „JJJJ-MM-TT“
+  periodStart String
+  periodEnd   String
+  filedAt     DateTime @default(now())
+  filedById   String?
+  // Kennziffern zum Zeitpunkt der Abgabe (src/lib/vat.ts → VatFigures)
+  snapshot    Json
+  createdAt   DateTime @default(now())
+
+  invoices         Invoice[]
+  incomingInvoices IncomingInvoice[]
+}
+
+// Protokoll der Exporte fürs Steuerbüro: Zeitraum, Zeitpunkt und Prüfsumme
+// bleiben nachvollziehbar; die ZIP-Datei liegt im Blob-Store.
+model TaxExport {
+  id           String   @id @default(cuid())
+  rangeStart   String
+  rangeEnd     String
+  fileName     String
+  sizeBytes    Int
+  sha256       String
+  blobUrl      String
+  blobPathname String
+  // Anzahl der enthaltenen Rechnungen und Belege
+  counts       Json
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
 }

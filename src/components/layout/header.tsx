@@ -35,6 +35,7 @@ const TITLES: [prefix: string, title: string, sub: string][] = [
   ["/finances/pending", "Zu fakturieren", "Abgeschlossene Projekte ohne Schlussrechnung"],
   ["/finances/invoices", "Ausgangsrechnungen", "Rechnungen an Kunden und Zahlungsstatus"],
   ["/finances/incoming", "Eingangsrechnungen", "Rechnungen von Lieferanten, Fristen und Zahlungen"],
+  ["/finances/tax", "Umsatzsteuer", "Voranmeldung nach Ist-Versteuerung und Export fürs Steuerbüro"],
   ["/finances/forecast", "Forecast", "Umsatzvorschau nach Monaten"],
   ["/finances", "Finanzen", "Angebote, Rechnungen und Forecast"],
   ["/customers", "Kunden", "Auftraggeber und Rechnungsadressen"],
