@@ -72,6 +72,8 @@ import {
   sendOrderConfirmationEmail,
 } from "./finances-actions";
 import { toastError } from "@/lib/toast";
+import type { CostingInput } from "@/lib/project-costing";
+import { RecalculationCard, type CostDocVM } from "./recalculation-card";
 import { useTransitionSaveStatus } from "@/lib/use-auto-save";
 import { AutoSaveIndicator } from "@/components/ui/auto-save-indicator";
 import { fillTemplate } from "@/lib/email-template";
@@ -189,12 +191,11 @@ interface Props {
   orderConfirmations: FinancesOrderConfirmationVM[];
   invoiceDueDays: number;
   quoteValidityDays: number;
-  /** Interne Zusatzkosten (Zumietung + Extrakosten) für die Ergebnis-Ansicht. */
-  subhireTotal: number;
-  extraPersonal: number;
-  extraOther: number;
-  /** Personalkosten aus dem Einsatzplan (Freelancer-Sätze + Minijobber-Stunden). */
-  personnelCost: number;
+  /** Plan- und Ist-Kosten für die Nachkalkulation (rein intern). */
+  costing: CostingInput;
+  /** Zugeordnete Eingangsrechnungen je Kostenzeile. */
+  costDocs: CostDocVM[];
+  costsFinalAt: string | null;
   /** Default-Empfänger für den "Per E-Mail senden"-Dialog. */
   customerEmail: string | null;
   customerName: string | null;
@@ -221,10 +222,9 @@ export function FinancesSection({
   orderConfirmations,
   invoiceDueDays,
   quoteValidityDays,
-  subhireTotal,
-  extraPersonal,
-  extraOther,
-  personnelCost,
+  costing,
+  costDocs,
+  costsFinalAt,
   customerEmail,
   customerName,
   currentUserEmail,
@@ -326,12 +326,11 @@ export function FinancesSection({
   // Summe liegt unter dem Festpreis — Rabatt ist bereits 0 %, Preis sinkt mit.
   const belowFixed = isFixed && grandTotal < fixedTotalNet - 0.005;
 
-  // ----- Interne Ergebnis-Rechnung (Umsatz abzgl. Zusatzkosten) -----
-  const extraCostTotal = extraPersonal + extraOther;
-  const additionalCosts = subhireTotal + extraCostTotal + personnelCost;
-  const result = grandTotal - additionalCosts;
-  const marginPct = grandTotal > 0 ? (result / grandTotal) * 100 : null;
-  const showResult = additionalCosts > 0 || grandTotal > 0;
+  // Nachkalkulation nur zeigen, wenn es etwas zu rechnen gibt.
+  const showResult =
+    grandTotal > 0 ||
+    costDocs.length > 0 ||
+    costing.subhirePlan + costing.freelancerPlan + costing.ownPersonnel + costing.extraPlan > 0;
 
   function handleGroupDiscount(groupId: string, value: string, current: number) {
     const v = Number(value);
@@ -722,88 +721,13 @@ export function FinancesSection({
       )}
 
       {showResult && (
-        <Card className="overflow-hidden">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              Ergebnis nach Zusatzkosten
-              <InfoHint text="Interne Gewinnkontrolle: Umsatz abzüglich Zumietungen, Personal aus dem Einsatzplan und manuellen Extrakosten. Diese Kosten erscheinen nicht auf Angeboten oder Rechnungen." />
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <Table density="dense" className="border-t">
-              <TableBody>
-                <TableRow>
-                  <TableCell className="font-medium">Umsatz (Netto)</TableCell>
-                  <TableCell className="text-right num-strong">
-                    {formatCurrency(grandTotal)}
-                  </TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell className="text-muted-foreground">
-                    Zumietkosten
-                  </TableCell>
-                  <TableCell className="text-right num text-muted-foreground">
-                    {subhireTotal > 0 ? "−" + formatCurrency(subhireTotal) : "—"}
-                  </TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell className="text-muted-foreground">
-                    Personal (Einsatzplan)
-                  </TableCell>
-                  <TableCell className="text-right num text-muted-foreground">
-                    {personnelCost > 0 ? "−" + formatCurrency(personnelCost) : "—"}
-                  </TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell className="text-muted-foreground">
-                    Extrakosten (manuell)
-                  </TableCell>
-                  <TableCell className="text-right num text-muted-foreground">
-                    {extraCostTotal > 0 ? "−" + formatCurrency(extraCostTotal) : "—"}
-                  </TableCell>
-                </TableRow>
-                <TableRow
-                  className={cn(
-                    "border-t-2",
-                    result >= 0
-                      ? "bg-success-subtle"
-                      : "bg-destructive-subtle"
-                  )}
-                >
-                  <TableCell className="font-bold text-base">
-                    Ergebnis
-                    {marginPct !== null && (
-                      <span
-                        className={cn(
-                          "ml-2 text-xs font-medium",
-                          result >= 0 ? "text-success" : "text-destructive"
-                        )}
-                      >
-                        Marge {marginPct.toFixed(1)} %
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell
-                    className={cn(
-                      "text-right num font-bold text-base",
-                      result >= 0
-                        ? "text-success"
-                        : "text-destructive"
-                    )}
-                  >
-                    {formatCurrency(result)}
-                  </TableCell>
-                </TableRow>
-              </TableBody>
-            </Table>
-            {result < 0 && (
-              <p className="border-t px-2 py-1.5 text-xs font-medium text-destructive">
-                Achtung: Die Zusatzkosten übersteigen den Umsatz — dieses Projekt
-                ist aktuell nicht profitabel.
-              </p>
-            )}
-          </CardContent>
-        </Card>
+        <RecalculationCard
+          projectId={projectId}
+          revenue={grandTotal}
+          costing={costing}
+          docs={costDocs}
+          costsFinalAt={costsFinalAt}
+        />
       )}
 
       {quotes.length > 0 && (

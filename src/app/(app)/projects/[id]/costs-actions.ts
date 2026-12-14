@@ -239,3 +239,18 @@ export async function removeExtraCost(costId: string) {
   });
   revalidatePath(`/projects/${removed.projectId}`);
 }
+
+/**
+ * „Kosten vollständig": Alle Eingangsrechnungen zum Projekt sind da. Ab dann
+ * zählen in Nachkalkulation und Forecast nur noch die Ist-Kosten.
+ */
+export async function setProjectCostsFinal(projectId: string, final: boolean) {
+  await requireRole(CAN_WRITE);
+  await prisma.project.update({
+    where: { id: projectId },
+    data: { costsFinalAt: final ? new Date() : null },
+    select: { id: true },
+  });
+  revalidatePath(`/projects/${projectId}`);
+  revalidatePath("/finances/forecast");
+}

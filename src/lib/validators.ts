@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   BillingUnit,
+  CostKind,
+  PaymentAccountKind,
   EmploymentType,
   ExtraCostKind,
   InspectionResult,
@@ -487,3 +489,81 @@ export const userSchema = z.object({
   role: z.nativeEnum(Role).default(Role.READER),
   password: z.string().min(6, "Mindestens 6 Zeichen").max(200).optional().nullable(),
 });
+
+// ---------- Eingangsrechnungen ----------
+
+export const supplierSchema = z.object({
+  name: z.string().min(1, "Name erforderlich").max(200),
+  contactPerson: z.string().max(200).optional().nullable(),
+  email: z.string().max(200).optional().nullable(),
+  phone: z.string().max(100).optional().nullable(),
+  address: z.string().max(500).optional().nullable(),
+  iban: z.string().max(42).optional().nullable(),
+  bic: z.string().max(11).optional().nullable(),
+  vatId: z.string().max(30).optional().nullable(),
+  country: z.string().length(2).default("DE"),
+  defaultCostKind: z.nativeEnum(CostKind).optional().nullable(),
+  paymentTermDays: z.coerce.number().int().min(0).max(365).optional().nullable(),
+  personId: z.string().optional().nullable(),
+  notes: z.string().max(2000).optional().nullable(),
+});
+
+export const paymentAccountSchema = z.object({
+  name: z.string().min(1, "Name erforderlich").max(100),
+  kind: z.nativeEnum(PaymentAccountKind),
+  identifier: z.string().max(100).optional().nullable(),
+});
+
+export const paymentMethodSchema = z.object({
+  name: z.string().min(1, "Name erforderlich").max(60),
+});
+
+const optionalAmount = z.coerce.number().min(0).max(9_999_999_999).optional().nullable();
+const optionalDate = z.coerce.date().optional().nullable();
+
+/**
+ * Stammfelder einer Eingangsrechnung. Alles optional, weil ein INBOX-Eintrag
+ * unvollständig gespeichert werden darf — die Pflichtfelder prüft
+ * `approveIncomingInvoice`.
+ */
+export const incomingInvoiceSchema = z.object({
+  supplierId: z.string().optional().nullable(),
+  number: z.string().max(100).optional().nullable(),
+  costKind: z.nativeEnum(CostKind).optional().nullable(),
+  invoiceDate: optionalDate,
+  dueDate: optionalDate,
+  servicePeriodStart: optionalDate,
+  servicePeriodEnd: optionalDate,
+  totalNet: optionalAmount,
+  totalVat: optionalAmount,
+  totalGross: optionalAmount,
+  vatPercent: z.coerce.number().min(0).max(100).optional().nullable(),
+  reverseCharge: z.boolean().default(false),
+  skontoPercent: z.coerce.number().min(0).max(100).optional().nullable(),
+  skontoUntil: optionalDate,
+  paymentReference: z.string().max(140).optional().nullable(),
+  notes: z.string().max(2000).optional().nullable(),
+});
+
+export const incomingInvoicePaymentSchema = z.object({
+  paidAt: z.coerce.date(),
+  paidAmount: z.coerce.number().min(0.01).max(9_999_999_999),
+  paymentAccountId: z.string().min(1, "Konto erforderlich"),
+  paymentMethodId: z.string().min(1, "Zahlungsweg erforderlich"),
+});
+
+export const costAllocationsSchema = z
+  .array(
+    z.object({
+      projectId: z.string().min(1).nullable(),
+      costKind: z.nativeEnum(CostKind),
+      amountNet: z.coerce
+        .number()
+        .min(-9_999_999_999)
+        .max(9_999_999_999)
+        .refine((n) => Math.abs(n) >= 0.01, "Betrag fehlt"),
+      invoiceId: z.string().min(1).nullable().optional(),
+      note: z.string().trim().max(500).nullable().optional(),
+    })
+  )
+  .max(50);

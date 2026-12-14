@@ -65,6 +65,9 @@ Alle Werte für Environment **Production** (und ggf. Preview) eintragen:
 | `BLOB_READ_WRITE_TOKEN` | automatisch aus Schritt 3 | **ja** |
 | `RESEND_API_KEY` | Resend-Key | gemeinsam möglich |
 | `EMAIL_FROM` | Absenderadresse des Kunden (Domain in Resend verifiziert) | **ja** |
+| `INVOICE_INBOX_ADDRESS` | optional: Adresse des Rechnungs-Postfachs (Resend Inbound) | **ja** |
+| `RESEND_WEBHOOK_SECRET` | optional: Signing Secret des Resend-Webhooks auf `/api/inbound/invoices` | **ja** |
+| `ANTHROPIC_API_KEY` | optional: Claude-API-Key für die KI-Erkennung von Belegen | gemeinsam möglich |
 | `SEED_DEMO_DATA` | **nicht setzen** (Default: aus) | — |
 
 `AUTH_SECRET` muss pro Instanz unterschiedlich sein. Bei identischem Secret ist

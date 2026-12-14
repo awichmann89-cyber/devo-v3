@@ -201,7 +201,7 @@ export function InvoicesTable({ rows: invoices }: { rows: InvoiceVM[] }) {
       </StatTileGrid>
 
       <ListCard
-        title="Rechnungen"
+        title="Ausgangsrechnungen"
         info="Die Kacheln oben filtern nach Status. Der Brutto-Betrag entspricht dem auf dem Konto erwarteten Eingang."
         count={{ shown: filtered.length, total: invoices.length }}
         filters={
@@ -488,6 +488,10 @@ function MarkPaidDialog({
             onChange={(e) => setDate(e.target.value)}
             autoFocus
           />
+          <p className="text-xs text-muted-foreground">
+            Tag des Geldeingangs laut Kontoauszug — er bestimmt, in welchem Zeitraum die
+            Umsatzsteuer fällig wird (Ist-Versteuerung).
+          </p>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={pending}>

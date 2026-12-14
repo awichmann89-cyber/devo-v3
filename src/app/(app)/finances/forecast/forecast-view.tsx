@@ -47,8 +47,10 @@ export interface ForecastRowVM {
   invoiced: number;
   outstanding: number;
   hasInvoice: boolean;
-  /** Interne Zusatzkosten (Zumietung + Extrakosten). */
+  /** Interne Kosten laut Nachkalkulation (Ist + noch erwartete Plan-Kosten). */
   costs: number;
+  /** „Kosten vollständig": die Kosten sind endgültig, nicht mehr geschätzt. */
+  costsFinal: boolean;
   /** Erwarteter Gewinn = Projektwert − Zusatzkosten. */
   profit: number;
 }
@@ -309,6 +311,11 @@ export function ForecastView({ rows, initialFrom, initialTo, userId }: Props) {
                   )}
                 >
                   {formatCurrency(r.profit)}
+                  {r.costsFinal && (
+                    <span className="block font-sans text-[11px] font-normal text-muted-foreground">
+                      endgültig
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell className="num text-right text-muted-foreground">
                   {r.invoiced > 0 ? formatCurrency(r.invoiced) : "—"}
