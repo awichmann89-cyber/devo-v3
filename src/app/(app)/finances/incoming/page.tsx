@@ -4,11 +4,12 @@ import { IncomingTable } from "./incoming-table";
 import { INCOMING_INVOICE_INCLUDE, toIncomingInvoiceVM } from "./vm";
 import { loadInboundNotices, loadPaymentOptions } from "./data";
 import { inboxAddress } from "@/lib/incoming-invoices";
+import { getSetting } from "@/lib/settings";
 
 export default async function IncomingInvoicesPage() {
   const session = await requireAuth();
 
-  const [invoices, options, notices] = await Promise.all([
+  const [invoices, options, notices, displayAddress] = await Promise.all([
     prisma.incomingInvoice.findMany({
       include: INCOMING_INVOICE_INCLUDE,
       // Neueste Eingänge oben — dort steht, was als Nächstes zu tun ist.
@@ -16,14 +17,18 @@ export default async function IncomingInvoicesPage() {
     }),
     loadPaymentOptions(),
     loadInboundNotices(),
+    getSetting("invoiceInboxDisplayAddress"),
   ]);
+  // Gezeigt wird die eingestellte Adresse (z.B. eine Weiterleitung); empfangen
+  // wird immer über INVOICE_INBOX_ADDRESS. Ohne Empfang keine Anzeige.
+  const receiving = inboxAddress();
 
   return (
     <IncomingTable
       rows={invoices.map((inv) => toIncomingInvoiceVM(inv))}
       accounts={options.accounts}
       methods={options.methods}
-      inboxAddress={inboxAddress()}
+      inboxAddress={receiving ? displayAddress || receiving : null}
       inboundNotices={notices}
       canWrite={hasRole(session.user.role, CAN_WRITE)}
     />

@@ -21,6 +21,8 @@ import { PdfAccentColorForm } from "./pdf-accent-color-form";
 import { getSettings } from "@/lib/settings";
 import { formatIban } from "@/lib/company-footer";
 import { DaysSettingForm } from "./days-setting-form";
+import { InboxAddressForm } from "./inbox-address-form";
+import { inboxAddress } from "@/lib/incoming-invoices";
 import { saveInvoiceDueDays, saveQuoteValidityDays } from "./settings-actions";
 
 export default async function SettingsPage() {
@@ -171,6 +173,20 @@ export default async function SettingsPage() {
             </CardHeader>
             <CardContent>
               <VatRulesCard rules={vatRules} currentYear={new Date().getFullYear()} />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                Rechnungseingang per E-Mail
+                <InfoHint text="Diese Adresse steht bei den Eingangsrechnungen zum Kopieren und Weitergeben an Lieferanten. Sinnvoll, wenn eine eigene Adresse an das Empfangspostfach weiterleitet." />
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <InboxAddressForm
+                initial={settings.invoiceInboxDisplayAddress}
+                receivingAddress={inboxAddress()}
+              />
             </CardContent>
           </Card>
         </TabsContent>

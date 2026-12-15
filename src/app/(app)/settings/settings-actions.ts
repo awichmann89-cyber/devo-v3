@@ -195,6 +195,19 @@ export async function saveInvoiceDueDays(days: number) {
   });
 }
 
+export async function saveInvoiceInboxDisplayAddress(address: string) {
+  return guard(async () => {
+    await requireRole(CAN_ADMIN);
+    const clean = address.trim().toLowerCase();
+    if (clean && (clean.length > 320 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(clean))) {
+      throw new UserError("Bitte eine gültige E-Mail-Adresse eingeben.");
+    }
+    await setSetting("invoiceInboxDisplayAddress", clean);
+    revalidatePath("/settings");
+    revalidatePath("/finances/incoming");
+  });
+}
+
 export async function regenerateCalendarToken() {
   return guard(async () => {
     await requireRole(CAN_ADMIN);

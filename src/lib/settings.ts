@@ -52,6 +52,10 @@ export const SETTING_DEFAULTS = {
   // Vorgegebene Fristen ab Erstellungs-Datum
   quoteValidityDays: "14",
   invoiceDueDays: "7",
+  // Adresse, die bei den Eingangsrechnungen zum Weitergeben angezeigt wird
+  // (z.B. eine Weiterleitung auf das Empfangspostfach). Leer = die
+  // Empfangsadresse aus INVOICE_INBOX_ADDRESS selbst.
+  invoiceInboxDisplayAddress: "",
   // Akzentfarbe für Angebots-/Rechnungs-PDFs — wird für Gruppen-Header und
   // den Trennstrich über der Zwischensumme verwendet. Hex-String, z.B.
   // "#1e3a8a". Bei leerem Wert fällt das PDF auf einen neutralen Grauton zurück.
