@@ -19,6 +19,34 @@ export function isAllowedInvoiceType(contentType: string): boolean {
   return INVOICE_UPLOAD_ACCEPT.split(",").includes(contentType);
 }
 
+const TYPE_ALIASES: Record<string, string> = {
+  "application/x-pdf": "application/pdf",
+  "image/jpg": "image/jpeg",
+  "image/pjpeg": "image/jpeg",
+};
+
+const TYPE_BY_EXTENSION: Record<string, string> = {
+  pdf: "application/pdf",
+  xml: "application/xml",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
+
+/**
+ * Tatsächlicher Belegtyp aus gemeldetem Typ und Dateiname. Mailprogramme
+ * schicken PDFs gern als „application/octet-stream“, und Browser melden je
+ * nach System gar keinen Typ (leer) — dann entscheidet die Dateiendung.
+ */
+export function resolveInvoiceType(contentType: string, fileName: string): string {
+  const raw = contentType.split(";")[0].trim().toLowerCase();
+  const type = TYPE_ALIASES[raw] ?? raw;
+  if (isAllowedInvoiceType(type)) return type;
+  const ext = fileName.toLowerCase().split(".").pop() ?? "";
+  return TYPE_BY_EXTENSION[ext] ?? type;
+}
+
 /**
  * Adresse des Eingangspostfachs (Env INVOICE_INBOX_ADDRESS), kleingeschrieben.
  * null = Empfang per E-Mail ist für diese Instanz nicht eingerichtet.

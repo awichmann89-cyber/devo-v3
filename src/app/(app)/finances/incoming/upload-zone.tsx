@@ -11,6 +11,7 @@ import {
   INVOICE_UPLOAD_ACCEPT,
   MAX_INVOICE_UPLOAD_BYTES,
   isAllowedInvoiceType,
+  resolveInvoiceType,
 } from "@/lib/incoming-invoices";
 import { MULTIPART_THRESHOLD_BYTES } from "@/lib/project-files";
 import {
@@ -38,7 +39,8 @@ export function InvoiceUploadZone() {
       toast.error(`Datei ist größer als ${MAX_MB} MB`, { description: file.name });
       return null;
     }
-    if (!isAllowedInvoiceType(file.type)) {
+    const type = resolveInvoiceType(file.type, file.name);
+    if (!isAllowedInvoiceType(type)) {
       toast.error("Dateityp nicht unterstützt", {
         description: `${file.name} — möglich sind PDF, Bild oder E-Rechnungs-XML.`,
       });
@@ -52,7 +54,7 @@ export function InvoiceUploadZone() {
         unwrap(await createIncomingInvoiceUploadToken({
           name: file.name,
           size: file.size,
-          contentType: file.type,
+          contentType: type,
         }));
       const blob = await put(pathname, file, {
         access: "public",
@@ -156,7 +158,7 @@ export function InvoiceUploadZone() {
         ref={inputRef}
         type="file"
         multiple
-        accept={INVOICE_UPLOAD_ACCEPT}
+        accept={`${INVOICE_UPLOAD_ACCEPT},.pdf,.xml,.jpg,.jpeg,.png,.webp`}
         className="hidden"
         onChange={(e) => {
           if (e.target.files) void handleFiles(e.target.files);

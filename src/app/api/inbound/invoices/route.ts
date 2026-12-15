@@ -9,6 +9,7 @@ import {
   MAX_INVOICE_UPLOAD_BYTES,
   inboxAddress,
   isAllowedInvoiceType,
+  resolveInvoiceType,
 } from "@/lib/incoming-invoices";
 import { createIncomingInvoice } from "@/lib/incoming-invoice-store";
 import { runInvoiceExtraction } from "@/lib/invoice-extraction/run";
@@ -22,23 +23,6 @@ export const maxDuration = 300;
  * Signatur, keine fotografierten Belege.
  */
 const MIN_IMAGE_BYTES = 30 * 1024;
-
-const TYPE_BY_EXTENSION: Record<string, string> = {
-  pdf: "application/pdf",
-  xml: "application/xml",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-};
-
-/** Mailprogramme schicken PDFs gern als „application/octet-stream“. */
-function resolveType(contentType: string, fileName: string): string {
-  const type = contentType.split(";")[0].trim().toLowerCase();
-  if (isAllowedInvoiceType(type)) return type;
-  const ext = fileName.toLowerCase().split(".").pop() ?? "";
-  return TYPE_BY_EXTENSION[ext] ?? type;
-}
 
 /** „Name <a@b.de>“ → „a@b.de“ */
 function bareAddress(value: string): string {
@@ -131,7 +115,7 @@ export async function POST(req: Request) {
 
   for (const [index, att] of listed.data.data.entries()) {
     const fileName = att.filename?.trim().slice(0, 255) || `Anhang-${index + 1}`;
-    const mimeType = resolveType(att.content_type ?? "", fileName);
+    const mimeType = resolveInvoiceType(att.content_type ?? "", fileName);
     const isImage = mimeType.startsWith("image/");
 
     // Logos und Bilder aus dem Mailtext wortlos übergehen.
