@@ -32,6 +32,7 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -52,6 +53,7 @@ import {
   setIncomingInvoiceRejected,
   unmarkIncomingInvoicePaid,
   updateIncomingInvoice,
+  removeMailHint,
 } from "../actions";
 import { GiroCode } from "../giro-code";
 import { MarkPaidDialog } from "../mark-paid-dialog";
@@ -277,6 +279,13 @@ export function InvoiceDetail({
     );
   }
 
+  function handleRemoveHint(hint: string) {
+    run(async () => {
+      unwrap(await removeMailHint(invoice.id, hint));
+      toast.success(`Hinweis „${hint}“ entfernt`);
+    }, "Entfernen");
+  }
+
   function handleUnpay() {
     run(async () => {
       unwrap(await unmarkIncomingInvoicePaid(invoice.id));
@@ -323,8 +332,24 @@ export function InvoiceDetail({
               {incomingInvoiceStatusLabel(status)}
             </Badge>
             {invoice.mailHints.map((hint) => (
-              <Badge key={hint} variant="warning" title="Hinweis aus der E-Mail">
+              <Badge
+                key={hint}
+                variant="warning"
+                title="Hinweis aus der E-Mail"
+                className="gap-1"
+              >
                 {hint}
+                {canWrite && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveHint(hint)}
+                    disabled={pending}
+                    aria-label={`Hinweis „${hint}“ entfernen`}
+                    className="-mr-0.5 rounded-full opacity-70 hover:opacity-100"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
               </Badge>
             ))}
           </>

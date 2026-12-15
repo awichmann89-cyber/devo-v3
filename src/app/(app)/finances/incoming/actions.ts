@@ -278,6 +278,28 @@ export async function dismissInboundEmail(id: string) {
   });
 }
 
+/**
+ * Entfernt einen Schlagwort-Hinweis wieder — z.B. wenn „bereits bezahlt“ in
+ * der Mail in anderem Zusammenhang stand. Der Hinweis hängt an der Mail und
+ * verschwindet damit bei allen Belegen aus ihr.
+ */
+export async function removeMailHint(invoiceId: string, hint: string) {
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const inv = await prisma.incomingInvoice.findUnique({
+      where: { id: invoiceId },
+      select: { inboundEmail: { select: { id: true, keywordHits: true } } },
+    });
+    if (!inv?.inboundEmail) throw new UserError("Der Beleg stammt nicht aus einer E-Mail");
+    await prisma.inboundEmail.update({
+      where: { id: inv.inboundEmail.id },
+      data: { keywordHits: inv.inboundEmail.keywordHits.filter((h) => h !== hint) },
+      select: { id: true },
+    });
+    revalidate(invoiceId);
+  });
+}
+
 // ---------- Stammfelder ----------
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
