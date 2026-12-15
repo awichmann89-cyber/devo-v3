@@ -97,7 +97,7 @@ export function PlaceholderField({ id, value, onChange, multiline, rows, require
       </div>
       {leftovers.length > 0 && (
         <p id={id ? `${id}-leftover` : undefined} className="text-xs text-warning">
-          Nicht ersetzt: {leftovers.join(", ")} — bitte vor dem Senden prüfen.
+          Nicht ersetzt: {leftovers.join(", ")} — bitte korrigieren oder entfernen, vorher lässt sich die Mail nicht senden.
         </p>
       )}
     </div>

@@ -73,7 +73,7 @@ import {
   sendOrderConfirmationEmail,
 } from "./finances-actions";
 import { toastError } from "@/lib/toast";
-import { PlaceholderField } from "@/components/ui/placeholder-field";
+import { PlaceholderField, findLeftoverPlaceholders } from "@/components/ui/placeholder-field";
 import { downloadEInvoice } from "@/lib/download-e-invoice";
 import type { CostingInput } from "@/lib/project-costing";
 import { RecalculationCard, type CostDocVM } from "./recalculation-card";
@@ -1599,6 +1599,9 @@ function SendOrDownloadDialog({
   if (!kind || !documentId || !documentNumber) return null;
 
   const label = DOC_LABEL[kind];
+  // Sendestopp: solange noch {{…}} im Betreff oder Text steht, geht nichts raus.
+  const hasLeftovers =
+    findLeftoverPlaceholders(subject).length > 0 || findLeftoverPlaceholders(body).length > 0;
   const pdfUrl = `/api/projects/${projectId}/${DOC_PDF_PATH[kind]}/${documentId}/pdf?download=1`;
 
   function handleDownload() {
@@ -1608,6 +1611,7 @@ function SendOrDownloadDialog({
 
   function handleSend(e: React.FormEvent) {
     e.preventDefault();
+    if (hasLeftovers) return;
     startTransition(async () => {
       try {
         const copies = { cc, bcc };
@@ -1729,7 +1733,15 @@ function SendOrDownloadDialog({
               >
                 {initialMode === "email" ? "Abbrechen" : "Zurück"}
               </Button>
-              <Button type="submit" disabled={pending}>
+              <Button
+                type="submit"
+                disabled={pending || hasLeftovers}
+                title={
+                  hasLeftovers
+                    ? "Betreff oder Text enthalten noch nicht ersetzte Platzhalter"
+                    : undefined
+                }
+              >
                 {pending && <Loader2 className="h-4 w-4 animate-spin" />}
                 Senden
               </Button>
