@@ -138,7 +138,8 @@ export async function saveOrderConfirmationTexts(introText: string, outroText: s
 
 /**
  * Vorgefertigter Betreff/Text für den "Per E-Mail senden"-Dialog beim
- * Erstellen eines Angebots. Platzhalter {{kunde}}, {{nummer}}, {{projekt}}
+ * Erstellen eines Angebots. Platzhalter {{kunde}}, {{ansprechpartner}},
+ * {{nummer}}, {{projekt}} samt Ausweichwert und wenn/sonst (lib/email-template)
  * bleiben in der Vorlage unersetzt gespeichert.
  */
 export async function saveQuoteEmailTexts(subject: string, body: string) {

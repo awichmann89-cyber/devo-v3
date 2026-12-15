@@ -17,7 +17,9 @@ import { toastError } from "@/lib/toast";
 import { unwrap, type ActionResult } from "@/lib/action-result";
 
 const PLACEHOLDER_HINT =
-  'Platzhalter: {{kunde}}, {{nummer}}, {{projekt}} — werden beim Öffnen des "Per E-Mail senden"-Dialogs ersetzt.';
+  "Platzhalter: {{kunde}}, {{ansprechpartner}}, {{nummer}}, {{projekt}} — werden beim Öffnen des „Per E-Mail senden“-Dialogs ersetzt. " +
+  "Ausweichwert, falls etwas leer ist: {{ansprechpartner|kunde}} oder {{ansprechpartner|Damen und Herren}}. " +
+  "Ganze Abschnitte: {{wenn ansprechpartner}}Guten Tag {{ansprechpartner}},{{sonst}}Sehr geehrte Damen und Herren,{{ende}}";
 
 type Kind = "quote" | "orderConfirmation" | "invoice";
 
@@ -89,7 +91,7 @@ export function EmailTextsForm({ kind, initialSubject, initialBody }: Props) {
           value={body}
           onChange={(e) => setBody(e.target.value)}
           rows={6}
-          placeholder="Guten Tag {{kunde}}, …"
+          placeholder="{{wenn ansprechpartner}}Guten Tag {{ansprechpartner}},{{sonst}}Sehr geehrte Damen und Herren,{{ende}} …"
         />
       </div>
 

@@ -202,6 +202,8 @@ interface Props {
   /** Default-Empfänger für den "Per E-Mail senden"-Dialog. */
   customerEmail: string | null;
   customerName: string | null;
+  /** Ansprechpartner des Kunden — Platzhalter {{ansprechpartner}} in den Mail-Vorlagen. */
+  customerContactPerson: string | null;
   /** E-Mail des angemeldeten Nutzers — geht immer als Kopie mit. */
   currentUserEmail: string;
   quoteEmailSubjectTemplate: string;
@@ -230,6 +232,7 @@ export function FinancesSection({
   costsFinalAt,
   customerEmail,
   customerName,
+  customerContactPerson,
   currentUserEmail,
   quoteEmailSubjectTemplate,
   quoteEmailBodyTemplate,
@@ -960,6 +963,7 @@ export function FinancesSection({
         }
         templateVars={{
           kunde: customerName ?? "",
+          ansprechpartner: customerContactPerson ?? "",
           nummer: sendDoc?.number ?? "",
           projekt: projectName,
         }}

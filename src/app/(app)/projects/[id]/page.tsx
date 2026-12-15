@@ -1214,6 +1214,7 @@ export default async function ProjectDetailPage(props: { params: Promise<{ id: s
             costsFinalAt={project.costsFinalAt ? project.costsFinalAt.toISOString() : null}
             customerEmail={project.customer?.email ?? null}
             customerName={project.customer?.name ?? null}
+            customerContactPerson={project.customer?.contactPerson ?? null}
             currentUserEmail={session?.user.email ?? ""}
             quoteEmailSubjectTemplate={appSettings.quoteEmailSubject}
             quoteEmailBodyTemplate={appSettings.quoteEmailBody}
