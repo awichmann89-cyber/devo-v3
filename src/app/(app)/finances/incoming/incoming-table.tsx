@@ -427,6 +427,15 @@ function InvoiceRow({
         {inv.inboundFrom && (
           <div className="text-[11px] text-muted-foreground">per E-Mail von {inv.inboundFrom}</div>
         )}
+        {inv.mailHints.length > 0 && (
+          <div className="mt-0.5 flex flex-wrap gap-1">
+            {inv.mailHints.map((hint) => (
+              <Badge key={hint} variant="warning" size="sm" title="Hinweis aus der E-Mail">
+                {hint}
+              </Badge>
+            ))}
+          </div>
+        )}
         {inv.reverseCharge && (
           <div className="text-[11px] text-muted-foreground">§ 13b · Reverse Charge</div>
         )}

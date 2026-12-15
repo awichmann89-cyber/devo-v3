@@ -22,6 +22,7 @@ import { getSettings } from "@/lib/settings";
 import { formatIban } from "@/lib/company-footer";
 import { DaysSettingForm } from "./days-setting-form";
 import { InboxAddressForm } from "./inbox-address-form";
+import { MailKeywordRulesCard } from "./keyword-settings";
 import { inboxAddress } from "@/lib/incoming-invoices";
 import { saveInvoiceDueDays, saveQuoteValidityDays } from "./settings-actions";
 
@@ -93,7 +94,7 @@ export default async function SettingsPage() {
     }
   }
 
-  const [paymentAccounts, paymentMethods, vatRules] = await Promise.all([
+  const [paymentAccounts, paymentMethods, vatRules, keywordRules] = await Promise.all([
     prisma.paymentAccount.findMany({
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true, name: true, kind: true, identifier: true, active: true, isDefault: true },
@@ -105,6 +106,10 @@ export default async function SettingsPage() {
     prisma.vatPeriodRule.findMany({
       orderBy: { fromYear: "asc" },
       select: { id: true, fromYear: true, interval: true, extension: true },
+    }),
+    prisma.mailKeywordRule.findMany({
+      orderBy: { createdAt: "asc" },
+      select: { id: true, phrase: true, label: true, active: true },
     }),
   ]);
 
@@ -187,6 +192,17 @@ export default async function SettingsPage() {
                 initial={settings.invoiceInboxDisplayAddress}
                 receivingAddress={inboxAddress()}
               />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                Schlagwörter in Rechnungs-E-Mails
+                <InfoHint text="Steht eines dieser Schlagwörter in Betreff oder Text einer eingehenden Rechnungs-Mail, bekommen die Belege daraus den Hinweis — z.B. „bereits bezahlt“, damit nichts doppelt überwiesen wird. Der Hinweis ändert den Status der Rechnung nicht." />
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <MailKeywordRulesCard rules={keywordRules} />
             </CardContent>
           </Card>
         </TabsContent>

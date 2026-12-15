@@ -50,6 +50,8 @@ export interface IncomingInvoiceVM {
   /** Absender und Betreff, wenn der Beleg über das Postfach kam. */
   inboundFrom: string | null;
   inboundSubject: string | null;
+  /** Hinweise aus den Schlagwort-Regeln der Mail, z.B. „Bereits bezahlt“. */
+  mailHints: string[];
   /**
    * Stand der automatischen Erkennung. „running“ nur, solange die Erkennung
    * nicht als abgebrochen gilt; „none“ = nicht ausgelesen.
@@ -131,7 +133,7 @@ export const INCOMING_INVOICE_INCLUDE = {
   supplier: { select: { name: true, iban: true, bic: true } },
   paymentAccount: { select: { name: true } },
   paymentMethod: { select: { name: true } },
-  inboundEmail: { select: { fromAddress: true, subject: true } },
+  inboundEmail: { select: { fromAddress: true, subject: true, keywordHits: true } },
   allocations: {
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     select: {
@@ -168,6 +170,7 @@ export function toIncomingInvoiceVM(inv: Row, withExtraction = false): IncomingI
   return {
     inboundFrom: inv.inboundEmail?.fromAddress ?? null,
     inboundSubject: inv.inboundEmail?.subject ?? null,
+    mailHints: inv.inboundEmail?.keywordHits ?? [],
     extractionState: state,
     extractionMethod: inv.extractionMethod,
     extractionError:

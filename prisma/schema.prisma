@@ -1309,12 +1309,27 @@ model InboundEmail {
   note          String?
   // Vom Nutzer aus der Hinweisliste ausgeblendet.
   dismissedAt   DateTime?
+  // Hinweise aus den Schlagwort-Regeln (MailKeywordRule), die in Betreff
+  // oder Text der Mail gefunden wurden — z.B. „Bereits bezahlt“.
+  keywordHits   String[]           @default([])
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
 
   invoices IncomingInvoice[]
 
   @@index([status])
+}
+
+// Schlagwort-Regel für das Eingangspostfach: Kommt `phrase` in Betreff oder
+// Text einer Mail vor (Groß-/Kleinschreibung egal), bekommen die Belege aus
+// dieser Mail den Hinweis `label`.
+model MailKeywordRule {
+  id        String   @id @default(cuid())
+  phrase    String
+  label     String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 // Eingangsrechnung eines Lieferanten. Fast alle Fachfelder sind optional,

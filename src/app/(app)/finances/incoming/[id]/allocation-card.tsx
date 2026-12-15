@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import type { CostKind } from "@prisma/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,10 +17,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Lightbulb, Loader2, Plus, Save, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { Lightbulb, Plus, Trash2 } from "lucide-react";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
-import { toastError } from "@/lib/toast";
 import { COST_KIND_ORDER, costKindLabel } from "@/lib/labels";
 import { saveCostAllocations } from "../actions";
 import type {
@@ -29,6 +27,8 @@ import type {
   IncomingInvoiceVM,
 } from "../vm";
 import { unwrap } from "@/lib/action-result";
+import { useAutoSave } from "@/lib/use-auto-save";
+import { AutoSaveIndicator } from "@/components/ui/auto-save-indicator";
 
 const AUTO = "__auto__";
 /** Kostenarten, die ein Projekt tragen kann (Gemeinkosten haben keins). */
@@ -53,7 +53,7 @@ const newKey = () => `new-${++rowSeq}`;
 
 /**
  * Verteilt den Nettobetrag der Rechnung auf Projekte oder Gemeinkosten.
- * Eigener Speichern-Knopf, unabhängig vom Rechnungsformular: Die Zuordnung
+ * Speichert selbst, unabhängig vom Rechnungsformular: Die Zuordnung
  * rechnet gegen den GESPEICHERTEN Nettobetrag.
  */
 export function AllocationCard({
@@ -76,8 +76,6 @@ export function AllocationCard({
       invoiceId: a.invoiceId ?? AUTO,
     }))
   );
-  const [dirty, setDirty] = useState(false);
-  const [pending, startTransition] = useTransition();
 
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const projectOptions = useMemo(
@@ -101,7 +99,6 @@ export function AllocationCard({
 
   function update(key: string, patch: Partial<Row>) {
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-    setDirty(true);
   }
 
   function setProject(row: Row, projectId: string) {
@@ -130,37 +127,41 @@ export function AllocationCard({
         ...patch,
       },
     ]);
-    setDirty(true);
   }
 
   function removeRow(key: string) {
     setRows((rs) => rs.filter((r) => r.key !== key));
-    setDirty(true);
   }
 
-  function handleSave() {
-    if (rows.some((r) => Math.abs(parseAmount(r.amount)) < 0.01)) {
-      toast.error("Jede Zeile braucht einen Betrag");
-      return;
-    }
-    startTransition(async () => {
-      try {
-        unwrap(await saveCostAllocations(
+  // Speichert kurz nach jeder Änderung. Unfertige Stände (Zeile ohne Betrag,
+  // mehr verteilt als der Netto-Betrag) bleiben lokal und werden als Grund
+  // angezeigt, bis sie stimmen.
+  const { status: saveStatus, error: saveError } = useAutoSave(
+    rows.map((r) => ({
+      projectId: r.projectId || null,
+      costKind: r.costKind,
+      amount: r.amount,
+      invoiceId: r.projectId && r.invoiceId !== AUTO ? r.invoiceId : null,
+    })),
+    async (current) => {
+      if (current.some((r) => Math.abs(parseAmount(r.amount)) < 0.01)) {
+        throw new Error("Jede Zeile braucht einen Betrag");
+      }
+      if (over) throw new Error("Mehr verteilt als der Netto-Betrag");
+      unwrap(
+        await saveCostAllocations(
           invoice.id,
-          rows.map((r) => ({
-            projectId: r.projectId || null,
+          current.map((r) => ({
+            projectId: r.projectId,
             costKind: r.costKind,
             amountNet: parseAmount(r.amount),
-            invoiceId: r.projectId && r.invoiceId !== AUTO ? r.invoiceId : null,
+            invoiceId: r.invoiceId,
           }))
-        ));
-        toast.success("Zuordnung gespeichert");
-        setDirty(false);
-      } catch (e) {
-        toastError(e, "Speichern");
-      }
-    });
-  }
+        )
+      );
+    },
+    { enabled: editable }
+  );
 
   // Vorschläge, die noch nicht als Zeile übernommen sind.
   const openSuggestions = suggestions.filter(
@@ -173,9 +174,6 @@ export function AllocationCard({
         <CardTitle className="flex items-center gap-2">
           Zuordnung
           <InfoHint text="Verteilt den Netto-Betrag auf Projekte — dort erscheint er als Ist-Kosten in der Nachkalkulation. Eine Zeile ohne Projekt zählt als Gemeinkosten und geht in keine Projektmarge ein." />
-          {dirty && (
-            <span className="text-xs font-normal text-warning">Ungespeicherte Änderungen</span>
-          )}
         </CardTitle>
         {rest !== null && rows.length > 0 && (
           <Badge variant={over ? "destructive" : Math.abs(rest) < 0.01 ? "success" : "warning"}>
@@ -225,7 +223,6 @@ export function AllocationCard({
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={pending}
                       onClick={() =>
                         addRow({ projectId: s.projectId, costKind: s.costKind })
                       }
@@ -262,7 +259,7 @@ export function AllocationCard({
                           placeholder="Projekt suchen…"
                           emptyLabel="Gemeinkosten (ohne Projekt)"
                           clearable
-                          disabled={!editable || pending}
+                          disabled={!editable}
                         />
                         <Input
                           type="number"
@@ -271,7 +268,7 @@ export function AllocationCard({
                           className="num w-32 text-right"
                           value={row.amount}
                           onChange={(e) => update(row.key, { amount: e.target.value })}
-                          disabled={!editable || pending}
+                          disabled={!editable}
                           aria-label="Betrag netto"
                         />
                         {editable && (
@@ -279,7 +276,6 @@ export function AllocationCard({
                             variant="ghost"
                             size="icon"
                             onClick={() => removeRow(row.key)}
-                            disabled={pending}
                             aria-label="Zeile entfernen"
                           >
                             <Trash2 className="h-4 w-4" />
@@ -291,7 +287,7 @@ export function AllocationCard({
                           <Select
                             value={row.costKind}
                             onValueChange={(v) => update(row.key, { costKind: v as CostKind })}
-                            disabled={!editable || pending}
+                            disabled={!editable}
                           >
                             <SelectTrigger aria-label="Kostenart">
                               <SelectValue />
@@ -307,7 +303,7 @@ export function AllocationCard({
                           <Select
                             value={row.invoiceId}
                             onValueChange={(v) => update(row.key, { invoiceId: v })}
-                            disabled={!editable || pending || invoices.length === 0}
+                            disabled={!editable || invoices.length === 0}
                           >
                             <SelectTrigger aria-label="Ausgangsrechnung">
                               <SelectValue />
@@ -353,17 +349,10 @@ export function AllocationCard({
                 von <span className="num">{formatCurrency(total)}</span> netto
               </span>
               {editable && (
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => addRow()} disabled={pending}>
+                <div className="flex items-center gap-3">
+                  <AutoSaveIndicator status={saveStatus} error={saveError} />
+                  <Button variant="outline" size="sm" onClick={() => addRow()}>
                     <Plus className="h-4 w-4" /> Zeile
-                  </Button>
-                  <Button size="sm" onClick={handleSave} disabled={pending || !dirty || over}>
-                    {pending ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Save className="h-4 w-4" />
-                    )}
-                    Zuordnung speichern
                   </Button>
                 </div>
               )}

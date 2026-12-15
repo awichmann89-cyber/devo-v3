@@ -31,7 +31,6 @@ import {
   Loader2,
   Plus,
   RotateCcw,
-  Save,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -67,6 +66,8 @@ import type {
   SupplierOption,
 } from "../vm";
 import { unwrap } from "@/lib/action-result";
+import { useAutoSave } from "@/lib/use-auto-save";
+import { AutoSaveIndicator } from "@/components/ui/auto-save-indicator";
 
 const NONE = "__none__";
 const VAT_RATES = ["19", "7", "0"];
@@ -125,7 +126,6 @@ export function InvoiceDetail({
 }) {
   const router = useRouter();
   const [form, setForm] = useState<Form>(() => initialForm(invoice));
-  const [dirty, setDirty] = useState(false);
   const [supplierDialog, setSupplierDialog] = useState(false);
   const [payDialog, setPayDialog] = useState(false);
   const [deleteDialog, setDeleteDialog] = useState(false);
@@ -137,7 +137,6 @@ export function InvoiceDetail({
 
   function patch(p: Partial<Form>) {
     setForm((f) => ({ ...f, ...p }));
-    setDirty(true);
   }
 
   /** Lieferant gewählt: dessen Vorgaben übernehmen, wo noch nichts steht. */
@@ -152,7 +151,6 @@ export function InvoiceDetail({
           ? addDays(f.invoiceDate, s.paymentTermDays)
           : f.dueDate,
     }));
-    setDirty(true);
   }
 
   function onInvoiceDateChange(value: string) {
@@ -164,7 +162,6 @@ export function InvoiceDetail({
           ? addDays(value, supplier.paymentTermDays)
           : f.dueDate,
     }));
-    setDirty(true);
   }
 
   // ----- Beträge: Netto + Satz → USt und Brutto, bzw. Brutto → Netto -----
@@ -183,7 +180,6 @@ export function InvoiceDetail({
         totalGross: round2(net + vat).toFixed(2),
       };
     });
-    setDirty(true);
   }
   function onGrossChange(value: string) {
     setForm((f) => {
@@ -197,7 +193,6 @@ export function InvoiceDetail({
         totalVat: round2(gross - net).toFixed(2),
       };
     });
-    setDirty(true);
   }
   /** Satz oder § 13b geändert: vom Netto aus neu rechnen. */
   function recalcFromNet(next: Form): Form {
@@ -207,7 +202,8 @@ export function InvoiceDetail({
     return { ...next, totalVat: vat.toFixed(2), totalGross: round2(net + vat).toFixed(2) };
   }
 
-  function payload() {
+  function payload(source: Form = form) {
+    const form = source;
     const orNull = (v: string) => (v === "" ? null : v);
     return {
       supplierId: orNull(form.supplierId),
@@ -241,26 +237,29 @@ export function InvoiceDetail({
     });
   }
 
-  function handleSave() {
-    run(async () => {
+  // Jede Änderung wird kurz nach der Eingabe gespeichert — wie im Projekt.
+  const editable = canWrite && invoice.status !== "REJECTED";
+  const { status: saveStatus, error: saveError } = useAutoSave(
+    form,
+    async (current) => {
       // Eine bereits freigegebene Rechnung bleibt freigegeben — und muss
       // deshalb weiter vollständig sein.
       if (invoice.status === "APPROVED") {
-        unwrap(await approveIncomingInvoice(invoice.id, payload()));
+        unwrap(await approveIncomingInvoice(invoice.id, payload(current)));
       } else {
-        unwrap(await updateIncomingInvoice(invoice.id, payload()));
+        unwrap(await updateIncomingInvoice(invoice.id, payload(current)));
       }
-      toast.success("Eingangsrechnung gespeichert");
-      setDirty(false);
-    }, "Speichern");
-  }
+    },
+    { enabled: editable }
+  );
+  /** Eingaben, die der Server noch nicht hat (unterwegs oder abgelehnt). */
+  const unsaved = saveStatus === "saving" || saveStatus === "error";
 
   function handleApprove() {
     run(
       async () => {
         unwrap(await approveIncomingInvoice(invoice.id, payload()));
         toast.success(`${invoice.docNumber} geprüft und freigegeben`);
-        setDirty(false);
       },
       "Freigabe",
       true
@@ -308,8 +307,6 @@ export function InvoiceDetail({
   );
 
   const title = invoice.supplierName ?? invoice.fileName ?? invoice.docNumber;
-  const editable = canWrite && invoice.status !== "REJECTED";
-
   // Zahlungs-Vorschau aus den GESPEICHERTEN Werten — der QR-Code darf nie
   // einen Betrag zeigen, der noch nicht gespeichert ist.
   const payable = payableAmount(invoice);
@@ -321,9 +318,16 @@ export function InvoiceDetail({
         backHref="/finances/incoming"
         title={title}
         badges={
-          <Badge variant={incomingInvoiceStatusVariant(status)}>
-            {incomingInvoiceStatusLabel(status)}
-          </Badge>
+          <>
+            <Badge variant={incomingInvoiceStatusVariant(status)}>
+              {incomingInvoiceStatusLabel(status)}
+            </Badge>
+            {invoice.mailHints.map((hint) => (
+              <Badge key={hint} variant="warning" title="Hinweis aus der E-Mail">
+                {hint}
+              </Badge>
+            ))}
+          </>
         }
         subtitle={
           <>
@@ -379,13 +383,7 @@ export function InvoiceDetail({
                       <Ban className="h-4 w-4" /> Ablehnen
                     </Button>
                   )}
-                  <Button
-                    variant={invoice.status === "INBOX" ? "outline" : "default"}
-                    onClick={handleSave}
-                    disabled={pending || !dirty}
-                  >
-                    <Save className="h-4 w-4" /> Speichern
-                  </Button>
+                  <AutoSaveIndicator status={saveStatus} error={saveError} />
                   {invoice.status === "INBOX" && (
                     <Button onClick={handleApprove} disabled={pending}>
                       {pending ? (
@@ -428,6 +426,7 @@ export function InvoiceDetail({
           <ExtractionCard
             invoice={invoice}
             canWrite={canWrite}
+            onSupplierCreated={(id) => patch({ supplierId: id })}
             showLines={invoice.mimeType === "application/pdf" || !!invoice.mimeType?.startsWith("image/")}
           />
 
@@ -437,9 +436,9 @@ export function InvoiceDetail({
               <CardTitle className="flex items-center gap-2">
                 Rechnungsdaten
                 <InfoHint text="Für die Freigabe nötig: Lieferant, Rechnungsnummer, Kostenart, Rechnungsdatum, Fälligkeit und Brutto-Betrag. Alles andere ist optional." />
-                {dirty && (
+                {saveStatus === "error" && (
                   <span className="text-xs font-normal text-warning">
-                    Ungespeicherte Änderungen
+                    Nicht gespeichert{saveError ? `: ${saveError}` : ""}
                   </span>
                 )}
               </CardTitle>
@@ -562,7 +561,6 @@ export function InvoiceDetail({
                       value={form.reverseCharge ? "0" : form.vatPercent}
                       onValueChange={(v) => {
                         setForm((f) => recalcFromNet({ ...f, vatPercent: v }));
-                        setDirty(true);
                       }}
                       disabled={form.reverseCharge}
                     >
@@ -613,7 +611,6 @@ export function InvoiceDetail({
                     checked={form.reverseCharge}
                     onCheckedChange={(c) => {
                       setForm((f) => recalcFromNet({ ...f, reverseCharge: c === true }));
-                      setDirty(true);
                     }}
                   />
                   <Label htmlFor="inv-rc" className="font-normal">
@@ -762,9 +759,10 @@ export function InvoiceDetail({
                       <dt className="text-muted-foreground">Zweck</dt>
                       <dd className="break-words">{reference}</dd>
                     </dl>
-                    {dirty && (
+                    {unsaved && (
                       <p className="text-xs text-warning">
-                        Der QR-Code zeigt den gespeicherten Stand — erst speichern.
+                        Der QR-Code zeigt den gespeicherten Stand — die letzte Eingabe
+                        ist noch nicht gespeichert.
                       </p>
                     )}
                     {canWrite && (

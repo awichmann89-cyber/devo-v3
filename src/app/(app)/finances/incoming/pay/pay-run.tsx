@@ -233,6 +233,15 @@ export function PayRun({
                             <span className="ml-2 text-warning">{r.problem}</span>
                           )}
                         </div>
+                        {r.inv.mailHints.length > 0 && (
+                          <div className="mt-0.5 flex flex-wrap gap-1">
+                            {r.inv.mailHints.map((hint) => (
+                              <Badge key={hint} variant="warning" size="sm" title="Hinweis aus der E-Mail">
+                                {hint}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell>
                         {r.inv.dueDate ? (
@@ -306,6 +315,15 @@ export function PayRun({
                 <GiroCode input={current.giro} size={232} />
                 <div>
                   <div className="text-base font-bold">{current.inv.supplierName}</div>
+                  {current.inv.mailHints.length > 0 && (
+                    <div className="mt-1 flex flex-wrap justify-center gap-1">
+                      {current.inv.mailHints.map((hint) => (
+                        <Badge key={hint} variant="warning" title="Hinweis aus der E-Mail">
+                          {hint}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
                   <div className="num text-sm text-muted-foreground">
                     {current.inv.supplierIban ? formatIban(current.inv.supplierIban) : ""}
                   </div>

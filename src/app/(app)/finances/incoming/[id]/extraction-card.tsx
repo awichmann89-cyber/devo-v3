@@ -49,9 +49,12 @@ export function ExtractionCard({
   invoice,
   canWrite,
   showLines,
+  onSupplierCreated,
 }: {
   invoice: IncomingInvoiceVM;
   canWrite: boolean;
+  /** Der aus dem Beleg angelegte Lieferant — das Formular übernimmt ihn. */
+  onSupplierCreated: (supplierId: string) => void;
   /** Positionen in der Karte zeigen (bei XML stehen sie in der Belegvorschau). */
   showLines: boolean;
 }) {
@@ -87,6 +90,7 @@ export function ExtractionCard({
       try {
         const created = unwrap(await createSupplierFromExtraction(invoice.id));
         toast.success(`Lieferant „${created.name}“ angelegt`);
+        onSupplierCreated(created.id);
         router.refresh();
       } catch (e) {
         toastError(e, "Lieferant anlegen");

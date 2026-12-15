@@ -261,7 +261,7 @@ export async function createSupplierFromExtraction(id: string) {
       select: { id: true },
     });
     revalidate(id);
-    return { name: supplier.name };
+    return { id: supplier.id, name: supplier.name };
   });
 }
 
