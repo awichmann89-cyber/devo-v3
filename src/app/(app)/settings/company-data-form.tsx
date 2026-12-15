@@ -19,6 +19,8 @@ type TextField = Exclude<keyof CompanyDataInput, "vatPercent">;
 
 export function CompanyDataForm({ initial }: Props) {
   const [data, setData] = useState<CompanyDataInput>(initial);
+  // Stand, gegen den beim Speichern verglichen wird — nur Geändertes wird geschrieben.
+  const [base, setBase] = useState<CompanyDataInput>(initial);
   const [pending, startTransition] = useTransition();
 
   const set = (key: TextField) => (e: React.ChangeEvent<HTMLInputElement>) =>
@@ -48,7 +50,8 @@ export function CompanyDataForm({ initial }: Props) {
     e.preventDefault();
     startTransition(async () => {
       try {
-        unwrap(await saveCompanyData(data));
+        unwrap(await saveCompanyData(data, base));
+        setBase(data);
         toast.success("Firmendaten gespeichert");
       } catch (err) {
         toastError(err, "Speichern");

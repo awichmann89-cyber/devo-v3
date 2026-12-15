@@ -27,16 +27,11 @@ export interface CompanyDataInput {
   bankBic: string;
 }
 
-export async function saveCompanyData(data: CompanyDataInput) {
-  return guard(async () => {
-    await requireRole(CAN_ADMIN);
+function companyDataValues(data: CompanyDataInput): Partial<Record<SettingKey, string>> {
     const text = (v: string | undefined, max = 200) => (v ?? "").trim().slice(0, max);
     const iban = (data.bankIban ?? "").replace(/\s+/g, "").toUpperCase().slice(0, 34);
-    if (iban && !/^[A-Z]{2}[0-9]{2}[A-Z0-9]+$/.test(iban)) {
-      throw new UserError("IBAN ungültig — erwartet z.B. DE12 3456 7890 1234 5678 90.");
-    }
     const bic = (data.bankBic ?? "").replace(/\s+/g, "").toUpperCase().slice(0, 11);
-    const values: Partial<Record<SettingKey, string>> = {
+    return {
       companyName: text(data.name),
       companyStreet: text(data.street),
       companyZipCity: text(data.zipCity),
@@ -53,7 +48,25 @@ export async function saveCompanyData(data: CompanyDataInput) {
       bankBic: bic,
       vatPercent: String(Math.max(0, Math.min(100, Number(data.vatPercent) || 0))),
     };
+}
+
+/**
+ * Speichert die Firmendaten. `base` ist der Stand, mit dem das Formular
+ * geladen wurde: geschrieben werden nur Felder, die der Nutzer geändert hat.
+ * So überschreibt ein länger offenes Formular nicht, was ein Kollege
+ * inzwischen in anderen Feldern eingetragen hat.
+ */
+export async function saveCompanyData(data: CompanyDataInput, base?: CompanyDataInput) {
+  return guard(async () => {
+    await requireRole(CAN_ADMIN);
+    const values = companyDataValues(data);
+    const iban = values.bankIban ?? "";
+    if (iban && !/^[A-Z]{2}[0-9]{2}[A-Z0-9]+$/.test(iban)) {
+      throw new UserError("IBAN ungültig — erwartet z.B. DE12 3456 7890 1234 5678 90.");
+    }
+    const before = base ? companyDataValues(base) : null;
     for (const [key, value] of Object.entries(values)) {
+      if (before && before[key as SettingKey] === value) continue;
       await setSetting(key as SettingKey, value ?? "");
     }
     revalidatePath("/settings");
