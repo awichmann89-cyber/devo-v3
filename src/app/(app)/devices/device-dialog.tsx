@@ -29,6 +29,7 @@ import { type Category } from "@prisma/client";
 import { Checkbox } from "@/components/ui/checkbox";
 import { flattenCategoryTree } from "@/lib/category-tree";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 /** Prisma-Decimal oder bereits serialisierte Zahl — das Formular ruft nur `toString()`. */
 type NumberLike = number | string | { toString(): string };
@@ -111,10 +112,10 @@ export function DeviceDialog({
           categoryId: form.categoryId || null,
         };
         if (isEdit) {
-          await updateDevice(device!.id, payload);
+          unwrap(await updateDevice(device!.id, payload));
           toast.success("Gerät aktualisiert");
         } else {
-          await createDevice(payload);
+          unwrap(await createDevice(payload));
           toast.success("Gerät angelegt");
         }
         setOpen(false);

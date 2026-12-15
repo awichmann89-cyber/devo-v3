@@ -47,6 +47,7 @@ import {
   updatePersonAssignment,
 } from "./person-assignments-actions";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 // Zeit-Helfer und Zeitraum-Labels liegen in
 // components/project/assignment-scheduling.tsx — Personal- und
@@ -255,10 +256,10 @@ export function PersonAssignmentDialog({
     startTransition(async () => {
       try {
         if (assignment) {
-          await updatePersonAssignment(assignment.id, payload);
+          unwrap(await updatePersonAssignment(assignment.id, payload));
           toast.success("Einsatz aktualisiert");
         } else if (projectServiceId) {
-          await addPersonAssignment(projectServiceId, payload);
+          unwrap(await addPersonAssignment(projectServiceId, payload));
           toast.success("Person eingeplant");
         }
         onOpenChange(false);

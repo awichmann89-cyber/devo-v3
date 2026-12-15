@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { updatePackUnitStock } from "../actions";
 import { toast } from "sonner";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 interface Props {
   packUnitId: string;
@@ -26,7 +27,7 @@ export function StockEditor({ packUnitId, stockQuantity, devicesPerUnit }: Props
     if (n === stockQuantity) return;
     startTransition(async () => {
       try {
-        await updatePackUnitStock(packUnitId, n);
+        unwrap(await updatePackUnitStock(packUnitId, n));
         toast.success("Lagerbestand aktualisiert");
       } catch (e) {
         toastError(e, "Speichern");

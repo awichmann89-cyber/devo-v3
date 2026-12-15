@@ -128,6 +128,7 @@ import {
 import { SortableRow, DragHandleCell } from "@/components/ui/sortable-row";
 import { toastError } from "@/lib/toast";
 import { BookingTimeline } from "./booking-timeline";
+import { unwrap } from "@/lib/action-result";
 
 type DeviceLite = Device & { category: Category | null };
 type CableLite = Cable & { category: Category | null };
@@ -431,11 +432,11 @@ export function AssignmentsSection({
     quantity: number,
     opts: { force?: boolean; acceptPacks?: boolean } = {}
   ) {
-    const result = await addAssignment(
+    const result = unwrap(await addAssignment(
       project.id,
       { deviceId, groupId, quantity },
       opts
-    );
+    ));
     if (result.packPrompt) {
       setPackPrompt({ ...result.packPrompt, kind: "add", deviceId, groupId });
     } else if (!result.ok && result.conflicts) {
@@ -456,10 +457,10 @@ export function AssignmentsSection({
     if (!activeGroupId && groups.length === 0) {
       startTransition(async () => {
         try {
-          const res = await createProjectGroup(project.id, {
+          const res = unwrap(await createProjectGroup(project.id, {
             name: "Material",
             kind: "MATERIAL",
-          });
+          }));
           if (res?.id) {
             setActiveGroupId(res.id);
             await submitAdd(deviceId, res.id, 1);
@@ -482,7 +483,7 @@ export function AssignmentsSection({
   }
 
   async function submitQty(assignmentId: string, q: number, acceptPacks = false) {
-    const result = await updateAssignmentQuantity(project.id, assignmentId, q, acceptPacks);
+    const result = unwrap(await updateAssignmentQuantity(project.id, assignmentId, q, acceptPacks));
     if (result.packPrompt) {
       setPackPrompt({ ...result.packPrompt, kind: "update", assignmentId });
     }
@@ -520,7 +521,7 @@ export function AssignmentsSection({
   function handleRemove(assignmentId: string) {
     startTransition(async () => {
       try {
-        await removeAssignment(project.id, assignmentId);
+        unwrap(await removeAssignment(project.id, assignmentId));
         toast.success("Gerät entfernt");
       } catch (e) {
         toastError(e, "Löschen");
@@ -531,7 +532,7 @@ export function AssignmentsSection({
   function handleMoveToGroup(assignmentId: string, groupId: string) {
     startTransition(async () => {
       try {
-        await moveAssignmentToGroup(project.id, assignmentId, groupId);
+        unwrap(await moveAssignmentToGroup(project.id, assignmentId, groupId));
       } catch (e) {
         toastError(e, "Verschieben");
       }
@@ -566,10 +567,10 @@ export function AssignmentsSection({
     let groupId = activeGroupId;
     if (!groupId && groups.length === 0) {
       try {
-        const res = await createProjectGroup(project.id, {
+        const res = unwrap(await createProjectGroup(project.id, {
           name: "Material",
           kind: "MATERIAL",
-        });
+        }));
         groupId = res.id;
         setActiveGroupId(res.id);
       } catch (e) {
@@ -581,11 +582,11 @@ export function AssignmentsSection({
     const gid = groupId;
     startTransition(async () => {
       try {
-        await addCableAssignment(project.id, {
+        unwrap(await addCableAssignment(project.id, {
           cableId,
           groupId: gid,
           quantity: 1,
-        });
+        }));
         toast.success("Kabel gebucht");
       } catch (e) {
         toastError(e, "Anlegen");
@@ -597,7 +598,7 @@ export function AssignmentsSection({
     if (q < 1) return;
     startTransition(async () => {
       try {
-        await updateCableAssignmentQuantity(project.id, assignmentId, q);
+        unwrap(await updateCableAssignmentQuantity(project.id, assignmentId, q));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -607,7 +608,7 @@ export function AssignmentsSection({
   function handleRemoveCable(assignmentId: string) {
     startTransition(async () => {
       try {
-        await removeCableAssignment(project.id, assignmentId);
+        unwrap(await removeCableAssignment(project.id, assignmentId));
         toast.success("Kabel entfernt");
       } catch (e) {
         toastError(e, "Löschen");
@@ -618,7 +619,7 @@ export function AssignmentsSection({
   function handleMoveCableToGroup(assignmentId: string, groupId: string) {
     startTransition(async () => {
       try {
-        await moveCableAssignmentToGroup(project.id, assignmentId, groupId);
+        unwrap(await moveCableAssignmentToGroup(project.id, assignmentId, groupId));
       } catch (e) {
         toastError(e, "Verschieben");
       }
@@ -635,18 +636,18 @@ export function AssignmentsSection({
     startTransition(async () => {
       try {
         if (groupDialog.mode === "create") {
-          await createProjectGroup(project.id, {
+          unwrap(await createProjectGroup(project.id, {
             name,
             kind: "MATERIAL",
             billable: groupDialog.billable,
             billingPeriodIds: groupDialog.billingPeriodIds,
-          });
+          }));
         } else if (groupDialog.id) {
-          await updateProjectGroup(groupDialog.id, {
+          unwrap(await updateProjectGroup(groupDialog.id, {
             name,
             billable: groupDialog.billable,
             billingPeriodIds: groupDialog.billingPeriodIds,
-          });
+          }));
         }
         setGroupDialog(null);
       } catch (e) {
@@ -660,7 +661,7 @@ export function AssignmentsSection({
     const id = deleteGroup.id;
     startTransition(async () => {
       try {
-        await deleteProjectGroup(id);
+        unwrap(await deleteProjectGroup(id));
         setDeleteGroup(null);
       } catch (e) {
         toastError(e, "Löschen");
@@ -672,7 +673,7 @@ export function AssignmentsSection({
   function handleRenameGroup(id: string, name: string) {
     startTransition(async () => {
       try {
-        await renameProjectGroup(id, name);
+        unwrap(await renameProjectGroup(id, name));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -686,7 +687,7 @@ export function AssignmentsSection({
     [ids[index], ids[j]] = [ids[j], ids[index]];
     startTransition(async () => {
       try {
-        await reorderProjectGroups(ids);
+        unwrap(await reorderProjectGroups(ids));
       } catch (e) {
         toastError(e, "Verschieben");
       }
@@ -696,7 +697,7 @@ export function AssignmentsSection({
   function handleAddNote(groupId: string) {
     startTransition(async () => {
       try {
-        await addGroupComment(project.id, groupId, "Zwischenüberschrift");
+        unwrap(await addGroupComment(project.id, groupId, "Zwischenüberschrift"));
       } catch (e) {
         toastError(e, "Anlegen");
       }
@@ -706,7 +707,7 @@ export function AssignmentsSection({
   function handleSaveNote(id: string, text: string) {
     startTransition(async () => {
       try {
-        await updateGroupComment(id, text);
+        unwrap(await updateGroupComment(id, text));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -716,7 +717,7 @@ export function AssignmentsSection({
   function handleDeleteNote(id: string) {
     startTransition(async () => {
       try {
-        await deleteGroupComment(id);
+        unwrap(await deleteGroupComment(id));
       } catch (e) {
         toastError(e, "Löschen");
       }
@@ -806,10 +807,10 @@ export function AssignmentsSection({
     const ordered = arrayMove(rows, oldIdx, newIdx);
     startTransition(async () => {
       try {
-        await reorderGroupItems(
+        unwrap(await reorderGroupItems(
           project.id,
           ordered.map((r) => ({ kind: r.kind, id: r.id }))
-        );
+        ));
       } catch (err) {
         toastError(err, "Verschieben");
       }
@@ -838,22 +839,22 @@ export function AssignmentsSection({
     startTransition(async () => {
       try {
         if (adHocDialog.mode === "create") {
-          await addAdHocItem(project.id, {
+          unwrap(await addAdHocItem(project.id, {
             groupId: adHocDialog.groupId,
             name,
             description: adHocDialog.description,
             quantity: adHocDialog.quantity,
             unitPrice: adHocDialog.unitPrice,
-          });
+          }));
           toast.success("Vorübergehendes Gerät hinzugefügt");
         } else if (adHocDialog.id) {
-          await updateAdHocItem(adHocDialog.id, {
+          unwrap(await updateAdHocItem(adHocDialog.id, {
             groupId: adHocDialog.groupId,
             name,
             description: adHocDialog.description,
             quantity: adHocDialog.quantity,
             unitPrice: adHocDialog.unitPrice,
-          });
+          }));
           toast.success("Vorübergehendes Gerät gespeichert");
         }
         setAdHocDialog(null);
@@ -868,7 +869,7 @@ export function AssignmentsSection({
     const id = adHocDelete.id;
     startTransition(async () => {
       try {
-        await deleteAdHocItem(id);
+        unwrap(await deleteAdHocItem(id));
         toast.success("Position entfernt");
         setAdHocDelete(null);
       } catch (e) {
@@ -917,13 +918,13 @@ export function AssignmentsSection({
             onChange={(v) =>
               startTransition(async () => {
                 try {
-                  await updateAdHocItem(it.id, {
+                  unwrap(await updateAdHocItem(it.id, {
                     groupId: it.groupId,
                     name: it.name,
                     description: it.description ?? "",
                     quantity: v,
                     unitPrice: unit,
-                  });
+                  }));
                 } catch (e) {
                   toastError(e, "Speichern");
                 }

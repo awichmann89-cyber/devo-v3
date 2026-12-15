@@ -21,6 +21,7 @@ import {
 } from "./scan-actions";
 import { toastError } from "@/lib/toast";
 import { isPhone } from "@/lib/is-phone";
+import { unwrap } from "@/lib/action-result";
 
 interface Props {
   projectId: string;
@@ -45,7 +46,7 @@ export function ScanDialog({ projectId, hasAssignments, packedCount, totalCount 
     if (!open || token) return;
     startTransition(async () => {
       try {
-        const t = await getOrCreatePackToken(projectId);
+        const t = unwrap(await getOrCreatePackToken(projectId));
         setToken(t);
       } catch (e) {
         toastError(e, "Speichern");
@@ -73,7 +74,7 @@ export function ScanDialog({ projectId, hasAssignments, packedCount, totalCount 
 
   function handleRegenerate() {
     startTransition(async () => {
-      const t = await regeneratePackToken(projectId);
+      const t = unwrap(await regeneratePackToken(projectId));
       setToken(t);
       toast.success("Neuer Link erzeugt");
     });

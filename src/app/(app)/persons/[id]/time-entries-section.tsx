@@ -54,6 +54,7 @@ import {
   updateTimeEntry,
 } from "./time-actions";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 export interface PersonTimeEntryVM {
   id: string;
@@ -194,10 +195,10 @@ export function TimeEntriesSection({
     startTransition(async () => {
       try {
         if (dialog.entryId) {
-          await updateTimeEntry(dialog.entryId, payload);
+          unwrap(await updateTimeEntry(dialog.entryId, payload));
           toast.success("Eintrag aktualisiert");
         } else {
-          await addTimeEntryForPerson(personId, payload);
+          unwrap(await addTimeEntryForPerson(personId, payload));
           toast.success("Eintrag angelegt");
         }
         setDialog(null);
@@ -212,7 +213,7 @@ export function TimeEntriesSection({
     const id = deleting.id;
     startTransition(async () => {
       try {
-        await deleteTimeEntry(id);
+        unwrap(await deleteTimeEntry(id));
         toast.success("Eintrag gelöscht");
         setDeleting(null);
       } catch (err) {

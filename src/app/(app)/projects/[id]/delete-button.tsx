@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { deleteProject } from "../actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 export function DeleteProjectButton({ id, name }: { id: string; name: string }) {
   const [open, setOpen] = useState(false);
@@ -14,7 +15,7 @@ export function DeleteProjectButton({ id, name }: { id: string; name: string }) 
   function onConfirm() {
     startTransition(async () => {
       try {
-        await deleteProject(id);
+        unwrap(await deleteProject(id));
       } catch (e) {
         if (e instanceof Error && e.message === "NEXT_REDIRECT") throw e;
         toastError(e, "Speichern");

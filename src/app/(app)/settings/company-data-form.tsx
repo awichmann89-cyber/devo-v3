@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { saveCompanyData, type CompanyDataInput } from "./settings-actions";
 import { toastError } from "@/lib/toast";
 import { buildCompanyFooterColumns } from "@/lib/company-footer";
+import { unwrap } from "@/lib/action-result";
 
 type Props = { initial: CompanyDataInput };
 
@@ -47,7 +48,7 @@ export function CompanyDataForm({ initial }: Props) {
     e.preventDefault();
     startTransition(async () => {
       try {
-        await saveCompanyData(data);
+        unwrap(await saveCompanyData(data));
         toast.success("Firmendaten gespeichert");
       } catch (err) {
         toastError(err, "Speichern");

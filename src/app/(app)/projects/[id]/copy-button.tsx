@@ -15,6 +15,7 @@ import { Copy, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { copyProject } from "./copy-actions";
 import { toast } from "sonner";
+import { unwrap } from "@/lib/action-result";
 
 interface Props {
   id: string;
@@ -53,7 +54,7 @@ export function CopyProjectButton({ id, name, planningStart, planningEnd, isSale
     if (isSale) {
       startTransition(async () => {
         try {
-          await copyProject(id, { name: newName.trim() });
+          unwrap(await copyProject(id, { name: newName.trim() }));
         } catch (e) {
           if (e instanceof Error && e.message === "NEXT_REDIRECT") throw e;
           toast.error("Kopieren fehlgeschlagen", {
@@ -75,11 +76,11 @@ export function CopyProjectButton({ id, name, planningStart, planningEnd, isSale
     }
     startTransition(async () => {
       try {
-        await copyProject(id, {
+        unwrap(await copyProject(id, {
           name: newName.trim(),
           planningStart: start,
           planningEnd: end,
-        });
+        }));
         // copyProject redirected — wir kommen hier nicht zurück
       } catch (e) {
         if (e instanceof Error && e.message === "NEXT_REDIRECT") throw e;

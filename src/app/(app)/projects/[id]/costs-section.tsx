@@ -99,6 +99,7 @@ import { SortableRow, DragHandleCell } from "@/components/ui/sortable-row";
 import { toastError } from "@/lib/toast";
 import { useTransitionSaveStatus } from "@/lib/use-auto-save";
 import { AutoSaveIndicator } from "@/components/ui/auto-save-indicator";
+import { unwrap } from "@/lib/action-result";
 
 /**
  * Positions-Typen einer Kosten-Gruppe. Es gibt nur EINEN Gruppentyp — die
@@ -452,10 +453,10 @@ export function CostsSection({
     const ordered = arrayMove(rows, oldIdx, newIdx);
     startTransition(async () => {
       try {
-        await reorderGroupItems(
+        unwrap(await reorderGroupItems(
           projectId,
           ordered.map((r) => ({ kind: r.kind, id: r.id }))
-        );
+        ));
       } catch (err) {
         toastError(err, "Verschieben");
       }
@@ -472,7 +473,7 @@ export function CostsSection({
     }
     startTransition(async () => {
       try {
-        const res = await createProjectGroup(projectId, { name, kind: "COST" });
+        const res = unwrap(await createProjectGroup(projectId, { name, kind: "COST" }));
         setActiveGroupId(res.id);
         setGroupDialog(null);
       } catch (e) {
@@ -484,7 +485,7 @@ export function CostsSection({
   function handleRenameGroup(id: string, name: string) {
     startTransition(async () => {
       try {
-        await renameProjectGroup(id, name);
+        unwrap(await renameProjectGroup(id, name));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -498,7 +499,7 @@ export function CostsSection({
     [ids[index], ids[j]] = [ids[j], ids[index]];
     startTransition(async () => {
       try {
-        await reorderProjectGroups(ids);
+        unwrap(await reorderProjectGroups(ids));
       } catch (e) {
         toastError(e, "Verschieben");
       }
@@ -513,7 +514,7 @@ export function CostsSection({
     const moveTo = costGroups.find((g) => g.id !== id)?.id ?? null;
     startTransition(async () => {
       try {
-        await deleteProjectGroup(id, moveTo);
+        unwrap(await deleteProjectGroup(id, moveTo));
         setDeleteGroup(null);
       } catch (e) {
         toastError(e, "Speichern");
@@ -525,7 +526,7 @@ export function CostsSection({
   function handleAddNote(groupId: string) {
     startTransition(async () => {
       try {
-        await addGroupComment(projectId, groupId, "Zwischenüberschrift");
+        unwrap(await addGroupComment(projectId, groupId, "Zwischenüberschrift"));
       } catch (e) {
         toastError(e, "Anlegen");
       }
@@ -535,7 +536,7 @@ export function CostsSection({
   function handleSaveNote(id: string, text: string) {
     startTransition(async () => {
       try {
-        await updateGroupComment(id, text);
+        unwrap(await updateGroupComment(id, text));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -545,7 +546,7 @@ export function CostsSection({
   function handleDeleteNote(id: string) {
     startTransition(async () => {
       try {
-        await deleteGroupComment(id);
+        unwrap(await deleteGroupComment(id));
       } catch (e) {
         toastError(e, "Löschen");
       }

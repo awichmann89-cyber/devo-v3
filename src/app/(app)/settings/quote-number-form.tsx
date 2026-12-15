@@ -14,6 +14,7 @@ import {
 } from "./settings-actions";
 import { buildQuoteNumber } from "@/lib/settings";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 const VARIANTS = {
   quote: {
@@ -70,7 +71,7 @@ export function QuoteNumberForm({
     e.preventDefault();
     startTransition(async () => {
       try {
-        await v.save(prefix, padding, nextSeq);
+        unwrap(await v.save(prefix, padding, nextSeq));
         toast.success(v.successMessage);
       } catch (err) {
         toastError(err, "Speichern");

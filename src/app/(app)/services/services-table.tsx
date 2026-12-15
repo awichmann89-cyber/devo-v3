@@ -26,6 +26,7 @@ import { billingUnitLabel, serviceItemKindLabel } from "@/lib/labels";
 import { formatCurrency } from "@/lib/utils";
 import { ServiceItemKind } from "@prisma/client";
 import { useListSearch } from "@/lib/use-list-search";
+import { unwrap } from "@/lib/action-result";
 
 type Row = ServiceItemVM & { _count: { projectServices: number } };
 
@@ -91,7 +92,7 @@ export function ServicesTable({
     const id = deleting.id;
     startTransition(async () => {
       try {
-        const res = await deleteServiceItem(id);
+        const res = unwrap(await deleteServiceItem(id));
         if (res.deactivated) {
           toast.info("Position wird in Projekten verwendet — auf inaktiv gesetzt");
         } else {

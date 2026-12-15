@@ -7,6 +7,7 @@ import { timeEntrySchema } from "@/lib/validators";
 import { clockToMinutes } from "@/lib/personnel-costs";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { UserError, guard } from "@/lib/action-result";
 
 // Office-Zeiterfassung (Admin/Disponent) auf der Personen-Detailseite.
 // Anders als die Self-Service-Actions darf das Büro auch den Lohn-Snapshot
@@ -24,86 +25,92 @@ function revalidateAll(personId: string, projectId: string, token: string | null
 }
 
 export async function addTimeEntryForPerson(personId: string, input: unknown) {
-  await requireRole(CAN_WRITE);
-  const data = timeEntrySchema.parse(input);
-  const extra = officeTimeEntrySchema.parse(input);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const data = timeEntrySchema.parse(input);
+    const extra = officeTimeEntrySchema.parse(input);
 
-  const person = await prisma.person.findUnique({
-    where: { id: personId },
-    select: { employmentType: true, hourlyWage: true, personalToken: true },
+    const person = await prisma.person.findUnique({
+      where: { id: personId },
+      select: { employmentType: true, hourlyWage: true, personalToken: true },
+    });
+    if (!person) throw new UserError("Person nicht gefunden");
+
+    // Snapshot: expliziter Office-Wert > Stammdaten-Lohn (nur Minijobber) > null.
+    const snapshot =
+      extra.hourlyWageSnapshot != null
+        ? new Prisma.Decimal(extra.hourlyWageSnapshot)
+        : person.employmentType === "MINIJOBBER" && person.hourlyWage !== null
+          ? new Prisma.Decimal(person.hourlyWage)
+          : null;
+
+    await prisma.timeEntry.create({
+      data: {
+        personId,
+        projectId: extra.projectId,
+        workDate: data.workDate,
+        startMinute: clockToMinutes(data.start),
+        endMinute: clockToMinutes(data.end),
+        breakMinutes: data.breakMinutes,
+        hourlyWageSnapshot: snapshot,
+        notes: data.notes || null,
+      },
+      select: { id: true },
+    });
+    revalidateAll(personId, extra.projectId, person.personalToken);
   });
-  if (!person) throw new Error("Person nicht gefunden");
-
-  // Snapshot: expliziter Office-Wert > Stammdaten-Lohn (nur Minijobber) > null.
-  const snapshot =
-    extra.hourlyWageSnapshot != null
-      ? new Prisma.Decimal(extra.hourlyWageSnapshot)
-      : person.employmentType === "MINIJOBBER" && person.hourlyWage !== null
-        ? new Prisma.Decimal(person.hourlyWage)
-        : null;
-
-  await prisma.timeEntry.create({
-    data: {
-      personId,
-      projectId: extra.projectId,
-      workDate: data.workDate,
-      startMinute: clockToMinutes(data.start),
-      endMinute: clockToMinutes(data.end),
-      breakMinutes: data.breakMinutes,
-      hourlyWageSnapshot: snapshot,
-      notes: data.notes || null,
-    },
-    select: { id: true },
-  });
-  revalidateAll(personId, extra.projectId, person.personalToken);
 }
 
 export async function updateTimeEntry(id: string, input: unknown) {
-  await requireRole(CAN_WRITE);
-  const data = timeEntrySchema.parse(input);
-  const extra = officeTimeEntrySchema.partial({ projectId: true }).parse(input);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const data = timeEntrySchema.parse(input);
+    const extra = officeTimeEntrySchema.partial({ projectId: true }).parse(input);
 
-  const entry = await prisma.timeEntry.findUnique({
-    where: { id },
-    select: {
-      personId: true,
-      projectId: true,
-      person: { select: { personalToken: true } },
-    },
-  });
-  if (!entry) throw new Error("Eintrag nicht gefunden");
+    const entry = await prisma.timeEntry.findUnique({
+      where: { id },
+      select: {
+        personId: true,
+        projectId: true,
+        person: { select: { personalToken: true } },
+      },
+    });
+    if (!entry) throw new UserError("Eintrag nicht gefunden");
 
-  await prisma.timeEntry.update({
-    where: { id },
-    data: {
-      workDate: data.workDate,
-      startMinute: clockToMinutes(data.start),
-      endMinute: clockToMinutes(data.end),
-      breakMinutes: data.breakMinutes,
-      hourlyWageSnapshot:
-        extra.hourlyWageSnapshot === undefined
-          ? undefined
-          : extra.hourlyWageSnapshot === null
-            ? null
-            : new Prisma.Decimal(extra.hourlyWageSnapshot),
-      notes: data.notes || null,
-    },
-    select: { id: true },
+    await prisma.timeEntry.update({
+      where: { id },
+      data: {
+        workDate: data.workDate,
+        startMinute: clockToMinutes(data.start),
+        endMinute: clockToMinutes(data.end),
+        breakMinutes: data.breakMinutes,
+        hourlyWageSnapshot:
+          extra.hourlyWageSnapshot === undefined
+            ? undefined
+            : extra.hourlyWageSnapshot === null
+              ? null
+              : new Prisma.Decimal(extra.hourlyWageSnapshot),
+        notes: data.notes || null,
+      },
+      select: { id: true },
+    });
+    revalidateAll(entry.personId, entry.projectId, entry.person.personalToken);
   });
-  revalidateAll(entry.personId, entry.projectId, entry.person.personalToken);
 }
 
 export async function deleteTimeEntry(id: string) {
-  await requireRole(CAN_WRITE);
-  const entry = await prisma.timeEntry.findUnique({
-    where: { id },
-    select: {
-      personId: true,
-      projectId: true,
-      person: { select: { personalToken: true } },
-    },
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const entry = await prisma.timeEntry.findUnique({
+      where: { id },
+      select: {
+        personId: true,
+        projectId: true,
+        person: { select: { personalToken: true } },
+      },
+    });
+    if (!entry) return;
+    await prisma.timeEntry.delete({ where: { id } });
+    revalidateAll(entry.personId, entry.projectId, entry.person.personalToken);
   });
-  if (!entry) return;
-  await prisma.timeEntry.delete({ where: { id } });
-  revalidateAll(entry.personId, entry.projectId, entry.person.personalToken);
 }

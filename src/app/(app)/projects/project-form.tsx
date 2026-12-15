@@ -32,6 +32,7 @@ import { toastError } from "@/lib/toast";
 import { DateRangeField } from "@/components/ui/date-range-field";
 import { PeriodWeekCalendar } from "@/components/project/period-week-calendar";
 import { adaptPeriodsToPlanning, suggestBillingDay } from "@/lib/period-planning";
+import { unwrap } from "@/lib/action-result";
 
 type BillingPeriodInput = { start: Date; end: Date; notes: string };
 
@@ -146,7 +147,7 @@ export function ProjectForm({
     if (!customer || !line) return;
     startAddingNameLine(async () => {
       try {
-        const nameLines = await addCustomerNameLine(customer.id, line);
+        const nameLines = unwrap(await addCustomerNameLine(customer.id, line));
         setExtraCustomers((prev) => [
           ...prev.filter((c) => c.id !== customer.id),
           { ...customer, nameLines },
@@ -180,7 +181,7 @@ export function ProjectForm({
     async (payload) => {
       if (!project) return;
       if (!payload.name.trim()) return;
-      await updateProject(project.id, payload);
+      unwrap(await updateProject(project.id, payload));
     },
     { delay: 800, enabled: isEditMode }
   );
@@ -212,11 +213,11 @@ export function ProjectForm({
               })),
         };
         if (project) {
-          await updateProject(project.id, payload);
+          unwrap(await updateProject(project.id, payload));
           toast.success("Projekt aktualisiert");
           router.refresh();
         } else {
-          await createProject(payload);
+          unwrap(await createProject(payload));
         }
       } catch (e) {
         if (e instanceof Error && e.message === "NEXT_REDIRECT") throw e;

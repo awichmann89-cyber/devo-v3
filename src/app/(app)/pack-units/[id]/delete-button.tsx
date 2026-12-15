@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { deletePackUnit } from "../actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 export function DeletePackUnitButton({ id, name }: { id: string; name: string }) {
   const [open, setOpen] = useState(false);
@@ -14,7 +15,7 @@ export function DeletePackUnitButton({ id, name }: { id: string; name: string })
   function onConfirm() {
     startTransition(async () => {
       try {
-        await deletePackUnit(id);
+        unwrap(await deletePackUnit(id));
       } catch (e) {
         if (e instanceof Error && e.message === "NEXT_REDIRECT") throw e;
         toastError(e, "Speichern");

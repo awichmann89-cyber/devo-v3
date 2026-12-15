@@ -9,6 +9,7 @@ import { Copy, RefreshCw, Loader2, Check } from "lucide-react";
 import { toast } from "sonner";
 import { regenerateCalendarToken } from "../settings/settings-actions";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 export function CalendarFeedForm({
   initialToken,
@@ -60,7 +61,7 @@ export function CalendarFeedForm({
       return;
     startTransition(async () => {
       try {
-        const fresh = await regenerateCalendarToken();
+        const fresh = unwrap(await regenerateCalendarToken());
         setToken(fresh);
         toast.success("Neuer Token aktiv");
       } catch (e) {

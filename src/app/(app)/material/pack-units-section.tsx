@@ -30,6 +30,7 @@ import type {
   PackUnit,
   PackUnitDevice,
 } from "@prisma/client";
+import { unwrap } from "@/lib/action-result";
 
 type DeviceWithCategory = Device & { category: Category | null };
 type ItemVM = PackUnitDevice & { device: DeviceWithCategory };
@@ -67,7 +68,7 @@ export function PackUnitsSection({ packUnits, categories, locations, search }: P
     if (!deleting) return;
     startTransition(async () => {
       try {
-        await deletePackUnit(deleting.id);
+        unwrap(await deletePackUnit(deleting.id));
         toast.success("Packeinheit gelöscht");
         setDeleting(null);
       } catch (e) {

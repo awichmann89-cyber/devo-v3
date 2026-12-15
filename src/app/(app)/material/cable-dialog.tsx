@@ -26,6 +26,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { createCable, updateCable } from "./cables-actions";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 export interface CableForDialog {
   id: string;
@@ -108,10 +109,10 @@ export function CableDialog({ open, onOpenChange, cable, categories }: Props) {
     startTransition(async () => {
       try {
         if (cable) {
-          await updateCable(cable.id, payload);
+          unwrap(await updateCable(cable.id, payload));
           toast.success("Kabel aktualisiert");
         } else {
-          await createCable(payload);
+          unwrap(await createCable(payload));
           toast.success(
             `Kabel angelegt — ${payload.stockQuantity} Einheit(en) erstellt`
           );

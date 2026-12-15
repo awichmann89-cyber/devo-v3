@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getOrCreatePackToken } from "@/app/(app)/projects/[id]/scan-actions";
+import { unwrap } from "@/lib/action-result";
 
 /**
  * Einstieg „Digital Packen" vom Handy: holt (bzw. erzeugt) das Pack-Token und
@@ -15,7 +16,7 @@ export async function GET(req: Request, props: { params: Promise<{ id: string }>
   const { id } = await props.params;
   let token: string;
   try {
-    token = await getOrCreatePackToken(id);
+    token = unwrap(await getOrCreatePackToken(id));
   } catch {
     return new NextResponse("Not found", { status: 404 });
   }

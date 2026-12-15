@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { saveInvoiceNumberSettings } from "./settings-actions";
 import { buildInvoiceNumber } from "@/lib/settings";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 interface Props {
   initialPrefix: string;
@@ -46,7 +47,7 @@ export function InvoiceNumberForm({
     e.preventDefault();
     startTransition(async () => {
       try {
-        await saveInvoiceNumberSettings(prefix, padding, nextSeq);
+        unwrap(await saveInvoiceNumberSettings(prefix, padding, nextSeq));
         toast.success("Rechnungsnummer-Einstellungen gespeichert");
       } catch (err) {
         toastError(err, "Speichern");

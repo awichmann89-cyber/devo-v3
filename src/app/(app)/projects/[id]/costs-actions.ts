@@ -14,6 +14,7 @@ import {
   ensureDefaultGroup,
   ensureCostGroupForSupplier,
 } from "./groups-actions";
+import { unwrap } from "@/lib/action-result";
 
 type SubhireInput = z.input<typeof subhireSchema>;
 type ExtraCostInput = z.input<typeof extraCostSchema>;
@@ -47,7 +48,7 @@ export async function addSubhire(projectId: string, input: SubhireInput) {
   // Gruppe aus dem Vermieter abgeleitet: pro Vermieter genau eine Gruppe.
   const costGroupId =
     nullable(data.costGroupId) ??
-    (await ensureCostGroupForSupplier(projectId, data.supplier));
+    (unwrap(await ensureCostGroupForSupplier(projectId, data.supplier)));
   const costSortOrder = await nextCostSortOrderForGroup(projectId, costGroupId);
 
   await prisma.projectSubhire.create({
@@ -86,7 +87,7 @@ export async function updateSubhire(subhireId: string, input: SubhireInput) {
     });
     const target =
       nullable(data.costGroupId) ??
-      (await ensureCostGroupForSupplier(existing.projectId, data.supplier));
+      (unwrap(await ensureCostGroupForSupplier(existing.projectId, data.supplier)));
     if (target !== existing.costGroupId) {
       costGroupUpdate = {
         costGroupId: target,
@@ -161,7 +162,7 @@ export async function addExtraCost(projectId: string, input: ExtraCostInput) {
   // Jede Extrakosten-Position steht in einer Kosten-Gruppe (kind COST) —
   // derselben Gruppenart wie Zumietungen.
   const groupId =
-    nullable(data.groupId) ?? (await ensureDefaultGroup(projectId, "COST"));
+    nullable(data.groupId) ?? (unwrap(await ensureDefaultGroup(projectId, "COST")));
   const sortOrder = await nextCostSortOrderForGroup(projectId, groupId);
 
   await prisma.projectExtraCost.create({
@@ -192,7 +193,7 @@ export async function updateExtraCost(costId: string, input: ExtraCostInput) {
     });
     const target =
       nullable(data.groupId) ??
-      (await ensureDefaultGroup(existing.projectId, "COST"));
+      (unwrap(await ensureDefaultGroup(existing.projectId, "COST")));
     if (target !== existing.groupId) {
       groupUpdate = {
         groupId: target,

@@ -37,6 +37,7 @@ import { formatDate } from "@/lib/utils";
 import { createInspection, findInspectionTarget } from "../cables-actions";
 import { InspectionResult } from "@prisma/client";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 interface InspectionTarget {
   kind: "CABLE_UNIT" | "DEVICE_SERIAL";
@@ -92,7 +93,7 @@ export function InspectionScanner() {
     if (!q) return;
     startSearch(async () => {
       try {
-        const res = await findInspectionTarget(q);
+        const res = unwrap(await findInspectionTarget(q));
         if (!res) {
           toast.error(`Kein Treffer für „${q}"`);
           return;
@@ -109,7 +110,7 @@ export function InspectionScanner() {
     if (!target) return;
     startSave(async () => {
       try {
-        await createInspection(
+        unwrap(await createInspection(
           { kind: target.kind, id: target.id },
           {
             date: new Date(),
@@ -117,7 +118,7 @@ export function InspectionScanner() {
             testerName: testerName || null,
             notes: notes || null,
           }
-        );
+        ));
         toast.success(`${target.label} — ${resultLabel[result]} gespeichert`);
         setRecent((prev) =>
           [{ label: target.label, result, date: new Date() }, ...prev].slice(0, 10)

@@ -8,6 +8,7 @@ import { toggleTaskLine } from "@/lib/markdown-tasks";
 import { generateClientTokenFromReadWriteToken } from "@vercel/blob/client";
 import { blobPathPrefix, safeBlobName } from "@/lib/project-files";
 import { MAX_NOTE_IMAGE_BYTES, NOTE_IMAGE_TYPES } from "@/lib/note-images";
+import { UserError, guard } from "@/lib/action-result";
 
 /**
  * Aufgaben auf /tasks werden aus den Notizen abgeleitet — jede Änderung an
@@ -19,35 +20,39 @@ function revalidateNote(projectId: string) {
 }
 
 export async function createProjectNote(projectId: string, input: unknown) {
-  await requireRole(CAN_WRITE);
-  const data = projectNoteSchema.parse(input);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const data = projectNoteSchema.parse(input);
 
-  await prisma.projectNote.create({
-    data: {
-      projectId,
-      title: data.title.trim(),
-      content: data.content,
-    },
-    select: { id: true },
+    await prisma.projectNote.create({
+      data: {
+        projectId,
+        title: data.title.trim(),
+        content: data.content,
+      },
+      select: { id: true },
+    });
+
+    revalidateNote(projectId);
   });
-
-  revalidateNote(projectId);
 }
 
 export async function updateProjectNote(id: string, input: unknown) {
-  await requireRole(CAN_WRITE);
-  const data = projectNoteSchema.parse(input);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const data = projectNoteSchema.parse(input);
 
-  const note = await prisma.projectNote.update({
-    where: { id },
-    data: {
-      title: data.title.trim(),
-      content: data.content,
-    },
-    select: { projectId: true },
+    const note = await prisma.projectNote.update({
+      where: { id },
+      data: {
+        title: data.title.trim(),
+        content: data.content,
+      },
+      select: { projectId: true },
+    });
+
+    revalidateNote(note.projectId);
   });
-
-  revalidateNote(note.projectId);
 }
 
 /**
@@ -63,37 +68,41 @@ export async function toggleProjectNoteTask(
   line: number,
   checked: boolean
 ) {
-  await requireRole(CAN_WRITE);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
 
-  const note = await prisma.projectNote.findUnique({
-    where: { id },
-    select: { projectId: true, content: true },
+    const note = await prisma.projectNote.findUnique({
+      where: { id },
+      select: { projectId: true, content: true },
+    });
+    if (!note) throw new UserError("Notiz nicht gefunden");
+
+    const content = toggleTaskLine(note.content, line, checked);
+    if (content === null) {
+      throw new UserError(
+        "Die Notiz wurde zwischenzeitlich geändert. Bitte die Seite neu laden."
+      );
+    }
+
+    await prisma.projectNote.update({
+      where: { id },
+      data: { content },
+      select: { id: true },
+    });
+
+    revalidateNote(note.projectId);
   });
-  if (!note) throw new Error("Notiz nicht gefunden");
-
-  const content = toggleTaskLine(note.content, line, checked);
-  if (content === null) {
-    throw new Error(
-      "Die Notiz wurde zwischenzeitlich geändert. Bitte die Seite neu laden."
-    );
-  }
-
-  await prisma.projectNote.update({
-    where: { id },
-    data: { content },
-    select: { id: true },
-  });
-
-  revalidateNote(note.projectId);
 }
 
 export async function deleteProjectNote(id: string) {
-  await requireRole(CAN_WRITE);
-  const note = await prisma.projectNote.delete({
-    where: { id },
-    select: { projectId: true },
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const note = await prisma.projectNote.delete({
+      where: { id },
+      select: { projectId: true },
+    });
+    revalidateNote(note.projectId);
   });
-  revalidateNote(note.projectId);
 }
 
 /**
@@ -106,33 +115,35 @@ export async function createNoteImageUploadToken(
   projectId: string,
   file: { name: string; size: number; contentType: string }
 ) {
-  await requireRole(CAN_WRITE);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
 
-  if (!(NOTE_IMAGE_TYPES as readonly string[]).includes(file.contentType)) {
-    throw new Error("Nur PNG-, JPG-, GIF- oder WebP-Bilder möglich");
-  }
-  if (!Number.isFinite(file.size) || file.size <= 0) {
-    throw new Error("Bild ist leer");
-  }
-  if (file.size > MAX_NOTE_IMAGE_BYTES) {
-    const maxMb = Math.round(MAX_NOTE_IMAGE_BYTES / 1024 / 1024);
-    throw new Error(`Bild ist größer als ${maxMb} MB`);
-  }
+    if (!(NOTE_IMAGE_TYPES as readonly string[]).includes(file.contentType)) {
+      throw new UserError("Nur PNG-, JPG-, GIF- oder WebP-Bilder möglich");
+    }
+    if (!Number.isFinite(file.size) || file.size <= 0) {
+      throw new UserError("Bild ist leer");
+    }
+    if (file.size > MAX_NOTE_IMAGE_BYTES) {
+      const maxMb = Math.round(MAX_NOTE_IMAGE_BYTES / 1024 / 1024);
+      throw new UserError(`Bild ist größer als ${maxMb} MB`);
+    }
 
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-    select: { id: true },
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { id: true },
+    });
+    if (!project) throw new UserError("Projekt nicht gefunden");
+
+    const pathname = `${blobPathPrefix(projectId)}notes/${safeBlobName(file.name)}`;
+    const clientToken = await generateClientTokenFromReadWriteToken({
+      pathname,
+      addRandomSuffix: true,
+      maximumSizeInBytes: MAX_NOTE_IMAGE_BYTES,
+      allowedContentTypes: [file.contentType],
+      validUntil: Date.now() + 15 * 60 * 1000,
+    });
+
+    return { clientToken, pathname };
   });
-  if (!project) throw new Error("Projekt nicht gefunden");
-
-  const pathname = `${blobPathPrefix(projectId)}notes/${safeBlobName(file.name)}`;
-  const clientToken = await generateClientTokenFromReadWriteToken({
-    pathname,
-    addRandomSuffix: true,
-    maximumSizeInBytes: MAX_NOTE_IMAGE_BYTES,
-    allowedContentTypes: [file.contentType],
-    validUntil: Date.now() + 15 * 60 * 1000,
-  });
-
-  return { clientToken, pathname };
 }

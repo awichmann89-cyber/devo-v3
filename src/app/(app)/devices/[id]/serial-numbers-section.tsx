@@ -30,6 +30,7 @@ import { toast } from "sonner";
 import { InspectionResult } from "@prisma/client";
 import { formatDate } from "@/lib/utils";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 interface SerialNumberVM {
   id: string;
@@ -79,11 +80,11 @@ export function SerialNumbersSection({
     if (!newSerial.trim()) return;
     startTransition(async () => {
       try {
-        await addSerialNumber(deviceId, {
+        unwrap(await addSerialNumber(deviceId, {
           serialNumber: newSerial.trim(),
           barcode: newBarcode.trim() || null,
           notes: newNotes.trim() || null,
-        });
+        }));
         setNewSerial("");
         setNewBarcode("");
         setNewNotes("");
@@ -97,7 +98,7 @@ export function SerialNumbersSection({
   function handleDelete(id: string) {
     startTransition(async () => {
       try {
-        await deleteSerialNumber(id);
+        unwrap(await deleteSerialNumber(id));
         toast.success("Seriennummer entfernt");
       } catch (e) {
         toastError(e, "Löschen");
@@ -225,7 +226,7 @@ function SerialRow({
   function save(payload: { serialNumber: string; barcode: string | null; notes: string | null }) {
     startRow(async () => {
       try {
-        await updateSerialNumber(serial.id, payload);
+        unwrap(await updateSerialNumber(serial.id, payload));
       } catch (e) {
         toastError(e, "Speichern");
       }

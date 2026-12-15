@@ -10,6 +10,7 @@ import {
   blobPathPrefix,
   safeBlobName,
 } from "@/lib/project-files";
+import { UserError, guard } from "@/lib/action-result";
 
 const MAX_MB = Math.round(MAX_UPLOAD_BYTES / 1024 / 1024);
 
@@ -28,38 +29,40 @@ export async function createProjectFileUploadToken(
   projectId: string,
   file: { name: string; size: number; contentType: string }
 ) {
-  await requireRole(CAN_WRITE);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
 
-  if (!Number.isFinite(file.size) || file.size <= 0) {
-    throw new Error("Datei ist leer");
-  }
-  if (file.size > MAX_UPLOAD_BYTES) {
-    throw new Error(`Datei ist größer als ${MAX_MB} MB`);
-  }
+    if (!Number.isFinite(file.size) || file.size <= 0) {
+      throw new UserError("Datei ist leer");
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      throw new UserError(`Datei ist größer als ${MAX_MB} MB`);
+    }
 
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-    select: { id: true },
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { id: true },
+    });
+    if (!project) throw new UserError("Projekt nicht gefunden");
+
+    const contentType = file.contentType || "application/octet-stream";
+    const pathname = `${blobPathPrefix(projectId)}${safeBlobName(file.name)}`;
+
+    // Das Token trägt Pfad, Größenlimit und Content-Type signiert mit — der
+    // Browser kann damit ausschließlich diese eine Datei in dieses Projekt legen.
+    // Ohne `validUntil` wäre es nur 30 Sekunden gültig, das reicht für 50 MB an
+    // einer schlechten Leitung nicht; bei Multipart wird es je Teil erneut
+    // geprüft und muss über den ganzen Upload gültig bleiben.
+    const clientToken = await generateClientTokenFromReadWriteToken({
+      pathname,
+      addRandomSuffix: true,
+      maximumSizeInBytes: MAX_UPLOAD_BYTES,
+      allowedContentTypes: [contentType],
+      validUntil: Date.now() + 60 * 60 * 1000,
+    });
+
+    return { clientToken, pathname, contentType };
   });
-  if (!project) throw new Error("Projekt nicht gefunden");
-
-  const contentType = file.contentType || "application/octet-stream";
-  const pathname = `${blobPathPrefix(projectId)}${safeBlobName(file.name)}`;
-
-  // Das Token trägt Pfad, Größenlimit und Content-Type signiert mit — der
-  // Browser kann damit ausschließlich diese eine Datei in dieses Projekt legen.
-  // Ohne `validUntil` wäre es nur 30 Sekunden gültig, das reicht für 50 MB an
-  // einer schlechten Leitung nicht; bei Multipart wird es je Teil erneut
-  // geprüft und muss über den ganzen Upload gültig bleiben.
-  const clientToken = await generateClientTokenFromReadWriteToken({
-    pathname,
-    addRandomSuffix: true,
-    maximumSizeInBytes: MAX_UPLOAD_BYTES,
-    allowedContentTypes: [contentType],
-    validUntil: Date.now() + 60 * 60 * 1000,
-  });
-
-  return { clientToken, pathname, contentType };
 }
 
 /**
@@ -72,67 +75,71 @@ export async function registerProjectFile(
   projectId: string,
   blob: { url: string; pathname: string; name: string }
 ) {
-  const session = await requireRole(CAN_WRITE);
+  return guard(async () => {
+    const session = await requireRole(CAN_WRITE);
 
-  if (!blob.pathname.startsWith(blobPathPrefix(projectId))) {
-    throw new Error("Upload gehört nicht zu diesem Projekt");
-  }
+    if (!blob.pathname.startsWith(blobPathPrefix(projectId))) {
+      throw new UserError("Upload gehört nicht zu diesem Projekt");
+    }
 
-  let meta;
-  try {
-    meta = await head(blob.url);
-  } catch {
-    throw new Error("Upload im Speicher nicht gefunden");
-  }
-  if (meta.pathname !== blob.pathname) {
-    throw new Error("Upload gehört nicht zu diesem Projekt");
-  }
-  if (meta.size > MAX_UPLOAD_BYTES) {
-    await del(blob.url).catch(() => null);
-    throw new Error(`Datei ist größer als ${MAX_MB} MB`);
-  }
+    let meta;
+    try {
+      meta = await head(blob.url);
+    } catch {
+      throw new UserError("Upload im Speicher nicht gefunden");
+    }
+    if (meta.pathname !== blob.pathname) {
+      throw new UserError("Upload gehört nicht zu diesem Projekt");
+    }
+    if (meta.size > MAX_UPLOAD_BYTES) {
+      await del(blob.url).catch(() => null);
+      throw new UserError(`Datei ist größer als ${MAX_MB} MB`);
+    }
 
-  const name =
-    blob.name.trim().slice(0, 255) || meta.pathname.split("/").pop() || "Datei";
+    const name =
+      blob.name.trim().slice(0, 255) || meta.pathname.split("/").pop() || "Datei";
 
-  await prisma.projectFile.create({
-    data: {
-      projectId,
-      name,
-      mimeType: meta.contentType || "application/octet-stream",
-      sizeBytes: meta.size,
-      blobUrl: meta.url,
-      blobPathname: meta.pathname,
-      uploadedById: session.user.id,
-    },
-    select: { id: true },
+    await prisma.projectFile.create({
+      data: {
+        projectId,
+        name,
+        mimeType: meta.contentType || "application/octet-stream",
+        sizeBytes: meta.size,
+        blobUrl: meta.url,
+        blobPathname: meta.pathname,
+        uploadedById: session.user.id,
+      },
+      select: { id: true },
+    });
+
+    revalidatePath(`/projects/${projectId}`);
   });
-
-  revalidatePath(`/projects/${projectId}`);
 }
 
 export async function deleteProjectFile(fileId: string) {
-  await requireRole(CAN_WRITE);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
 
-  const file = await prisma.projectFile.findUnique({
-    where: { id: fileId },
-    select: { projectId: true, blobUrl: true },
+    const file = await prisma.projectFile.findUnique({
+      where: { id: fileId },
+      select: { projectId: true, blobUrl: true },
+    });
+    if (!file) throw new UserError("Datei nicht gefunden");
+
+    // Erst aus Blob löschen — wenn das fehlschlägt, bleibt der DB-Eintrag
+    // erhalten und wir können später nochmal versuchen. Andersrum hätten wir
+    // verwaiste Blob-Objekte.
+    try {
+      await del(file.blobUrl);
+    } catch (e) {
+      // Wenn das Blob schon weg ist (z.B. manuell gelöscht), nicht hart fehlen
+      console.error("Blob-Delete fehlgeschlagen:", e);
+    }
+
+    await prisma.projectFile.delete({ where: { id: fileId } });
+
+    revalidatePath(`/projects/${file.projectId}`);
   });
-  if (!file) throw new Error("Datei nicht gefunden");
-
-  // Erst aus Blob löschen — wenn das fehlschlägt, bleibt der DB-Eintrag
-  // erhalten und wir können später nochmal versuchen. Andersrum hätten wir
-  // verwaiste Blob-Objekte.
-  try {
-    await del(file.blobUrl);
-  } catch (e) {
-    // Wenn das Blob schon weg ist (z.B. manuell gelöscht), nicht hart fehlen
-    console.error("Blob-Delete fehlgeschlagen:", e);
-  }
-
-  await prisma.projectFile.delete({ where: { id: fileId } });
-
-  revalidatePath(`/projects/${file.projectId}`);
 }
 
 /**
@@ -140,6 +147,8 @@ export async function deleteProjectFile(fileId: string) {
  * Nutzer die Rechte verloren hat). Ohne das bliebe Datenmüll im Store liegen.
  */
 export async function discardOrphanedUpload(url: string) {
-  await requireRole(CAN_WRITE);
-  await del(url).catch(() => null);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    await del(url).catch(() => null);
+  });
 }

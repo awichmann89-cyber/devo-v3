@@ -28,6 +28,7 @@ import { employmentTypeLabel } from "@/lib/labels";
 import { formatCurrency } from "@/lib/utils";
 import { EmploymentType } from "@prisma/client";
 import { useListSearch } from "@/lib/use-list-search";
+import { unwrap } from "@/lib/action-result";
 
 type Row = PersonVM & {
   userLabel: string | null;
@@ -121,7 +122,7 @@ export function PersonsTable({
     const id = deleting.id;
     startTransition(async () => {
       try {
-        const res = await deletePerson(id);
+        const res = unwrap(await deletePerson(id));
         if (res.deactivated) {
           toast.info("Person hat Einsätze/Zeiten — auf inaktiv gesetzt");
         } else {

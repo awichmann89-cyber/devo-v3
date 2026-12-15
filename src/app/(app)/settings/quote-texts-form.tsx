@@ -9,6 +9,7 @@ import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { saveQuoteTexts, saveOrderConfirmationTexts } from "./settings-actions";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 const VARIANTS = {
   quote: {
@@ -50,7 +51,7 @@ export function QuoteTextsForm({ variant = "quote", initialIntro, initialOutro }
     e.preventDefault();
     startTransition(async () => {
       try {
-        await v.save(intro, outro);
+        unwrap(await v.save(intro, outro));
         toast.success(v.successMessage);
       } catch (err) {
         toastError(err, "Speichern");

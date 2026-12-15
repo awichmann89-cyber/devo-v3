@@ -8,6 +8,7 @@ import { deleteDevice } from "../actions";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 export function DeleteDeviceButton({ id, name }: { id: string; name: string }) {
   const [open, setOpen] = useState(false);
@@ -17,7 +18,7 @@ export function DeleteDeviceButton({ id, name }: { id: string; name: string }) {
   function onConfirm() {
     startTransition(async () => {
       try {
-        await deleteDevice(id);
+        unwrap(await deleteDevice(id));
         toast.success("Gerät gelöscht");
         setOpen(false);
         router.push("/material?tab=devices");

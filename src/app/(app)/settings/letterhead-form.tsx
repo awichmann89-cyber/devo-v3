@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { uploadLetterhead, deleteLetterhead } from "./letterhead-actions";
 import { LetterheadKind } from "@prisma/client";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 interface TemplateInfo {
   kind: LetterheadKind;
@@ -63,7 +64,7 @@ function Slot({
     fd.append("file", file);
     startTransition(async () => {
       try {
-        await uploadLetterhead(kind, fd);
+        unwrap(await uploadLetterhead(kind, fd));
         toast.success("Briefpapier hochgeladen");
         if (fileInputRef.current) fileInputRef.current.value = "";
       } catch (err) {
@@ -76,7 +77,7 @@ function Slot({
   function handleDelete() {
     startTransition(async () => {
       try {
-        await deleteLetterhead(kind);
+        unwrap(await deleteLetterhead(kind));
         toast.success("Briefpapier entfernt");
         setConfirmDelete(false);
       } catch (err) {

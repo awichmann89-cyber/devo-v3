@@ -8,6 +8,7 @@ import { InfoHint } from "@/components/ui/info-hint";
 import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { toastError } from "@/lib/toast";
+import { unwrap, type ActionResult } from "@/lib/action-result";
 
 interface Props {
   /** Aktueller Wert in Tagen */
@@ -17,7 +18,7 @@ interface Props {
   /** Beschreibungstext unter dem Input */
   description: string;
   /** Server-Action, die die Zahl persistiert */
-  onSave: (days: number) => Promise<void>;
+  onSave: (days: number) => Promise<ActionResult<void>>;
   /** Toast-Nachricht nach erfolgreichem Speichern */
   successMessage: string;
 }
@@ -40,7 +41,7 @@ export function DaysSettingForm({
     e.preventDefault();
     startTransition(async () => {
       try {
-        await onSave(days);
+        unwrap(await onSave(days));
         toast.success(successMessage);
       } catch (err) {
         toastError(err, "Speichern");

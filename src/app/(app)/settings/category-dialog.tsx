@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import { createCategory, updateCategory } from "./actions";
 import { flattenCategoryTree } from "@/lib/category-tree";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 type CategoryNode = {
   id: string;
@@ -84,10 +85,10 @@ export function CategoryDialog(props: Props) {
           parentId: form.parentId || null,
         };
         if (isEdit) {
-          await updateCategory(props.category.id, payload);
+          unwrap(await updateCategory(props.category.id, payload));
           toast.success("Kategorie aktualisiert");
         } else {
-          await createCategory(payload);
+          unwrap(await createCategory(payload));
           toast.success("Kategorie angelegt");
         }
         onOpenChange(false);

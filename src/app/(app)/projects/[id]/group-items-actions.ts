@@ -7,6 +7,7 @@ import {
   nextSortOrderForGroup,
   nextCostSortOrderForGroup,
 } from "@/lib/project-sort-order";
+import { UserError, guard } from "@/lib/action-result";
 
 export type GroupItemKind =
   | "DEVICE"
@@ -28,111 +29,119 @@ export type GroupItemKind =
 export async function reorderGroupItems(
   projectId: string,
   items: { kind: GroupItemKind; id: string }[]
-): Promise<void> {
-  await requireRole(CAN_WRITE);
+) {
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
 
-  const ops = items.map((it, idx) => {
-    switch (it.kind) {
-      case "DEVICE":
-        return prisma.projectAssignment.update({
-          where: { id: it.id },
-          data: { sortOrder: idx },
-          select: { id: true },
-        });
-      case "CABLE":
-        return prisma.projectCableAssignment.update({
-          where: { id: it.id },
-          data: { sortOrder: idx },
-          select: { id: true },
-        });
-      case "SERVICE":
-        return prisma.projectService.update({
-          where: { id: it.id },
-          data: { sortOrder: idx },
-          select: { id: true },
-        });
-      case "ADHOC":
-        return prisma.projectAdHocItem.update({
-          where: { id: it.id },
-          data: { sortOrder: idx },
-          select: { id: true },
-        });
-      case "COMMENT":
-        return prisma.projectGroupComment.update({
-          where: { id: it.id },
-          data: { sortOrder: idx },
-          select: { id: true },
-        });
-      case "SUBHIRE":
-        // Reihenfolge in der Kosten-Gruppe — NICHT `sortOrder`, das die
-        // Position freier Zumietungen im Material-Tab steuert.
-        return prisma.projectSubhire.update({
-          where: { id: it.id },
-          data: { costSortOrder: idx },
-          select: { id: true },
-        });
-      case "EXTRA":
-        return prisma.projectExtraCost.update({
-          where: { id: it.id },
-          data: { sortOrder: idx },
-          select: { id: true },
-        });
-    }
+    const ops = items.map((it, idx) => {
+      switch (it.kind) {
+        case "DEVICE":
+          return prisma.projectAssignment.update({
+            where: { id: it.id },
+            data: { sortOrder: idx },
+            select: { id: true },
+          });
+        case "CABLE":
+          return prisma.projectCableAssignment.update({
+            where: { id: it.id },
+            data: { sortOrder: idx },
+            select: { id: true },
+          });
+        case "SERVICE":
+          return prisma.projectService.update({
+            where: { id: it.id },
+            data: { sortOrder: idx },
+            select: { id: true },
+          });
+        case "ADHOC":
+          return prisma.projectAdHocItem.update({
+            where: { id: it.id },
+            data: { sortOrder: idx },
+            select: { id: true },
+          });
+        case "COMMENT":
+          return prisma.projectGroupComment.update({
+            where: { id: it.id },
+            data: { sortOrder: idx },
+            select: { id: true },
+          });
+        case "SUBHIRE":
+          // Reihenfolge in der Kosten-Gruppe — NICHT `sortOrder`, das die
+          // Position freier Zumietungen im Material-Tab steuert.
+          return prisma.projectSubhire.update({
+            where: { id: it.id },
+            data: { costSortOrder: idx },
+            select: { id: true },
+          });
+        case "EXTRA":
+          return prisma.projectExtraCost.update({
+            where: { id: it.id },
+            data: { sortOrder: idx },
+            select: { id: true },
+          });
+      }
+    });
+
+    await prisma.$transaction(ops);
+    revalidatePath(`/projects/${projectId}`);
   });
-
-  await prisma.$transaction(ops);
-  revalidatePath(`/projects/${projectId}`);
 }
 
 export async function addGroupComment(
   projectId: string,
   groupId: string,
   text: string
-): Promise<{ id: string }> {
-  await requireRole(CAN_WRITE);
-  const t = text.trim();
-  if (!t) throw new Error("Text darf nicht leer sein");
+) {
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const t = text.trim();
+    if (!t) throw new UserError("Text darf nicht leer sein");
 
-  // Am Ende der Gruppe einsortieren — über ALLE Item-Typen, damit der
-  // Kommentar nicht zwischen Geräten oder Services landet. Kosten-Gruppen
-  // (COST) haben einen eigenen sortOrder-Raum.
-  const group = await prisma.projectGroup.findUnique({
-    where: { id: groupId },
-    select: { kind: true },
-  });
-  const sortOrder =
-    group?.kind === "COST"
-      ? await nextCostSortOrderForGroup(projectId, groupId)
-      : await nextSortOrderForGroup(projectId, groupId);
+    // Am Ende der Gruppe einsortieren — über ALLE Item-Typen, damit der
+    // Kommentar nicht zwischen Geräten oder Services landet. Kosten-Gruppen
+    // (COST) haben einen eigenen sortOrder-Raum.
+    const group = await prisma.projectGroup.findUnique({
+      where: { id: groupId },
+      select: { kind: true },
+    });
+    const sortOrder =
+      group?.kind === "COST"
+        ? await nextCostSortOrderForGroup(projectId, groupId)
+        : await nextSortOrderForGroup(projectId, groupId);
 
-  const created = await prisma.projectGroupComment.create({
-    data: { projectId, groupId, text: t, sortOrder },
-    select: { id: true },
+    const created = await prisma.projectGroupComment.create({
+      data: { projectId, groupId, text: t, sortOrder },
+      select: { id: true },
+    });
+    revalidatePath(`/projects/${projectId}`);
+    return created;
   });
-  revalidatePath(`/projects/${projectId}`);
-  return created;
 }
 
 export async function updateGroupComment(
   commentId: string,
   text: string
-): Promise<void> {
-  await requireRole(CAN_WRITE);
-  const t = text.trim();
-  if (!t) throw new Error("Text darf nicht leer sein");
-  const c = await prisma.projectGroupComment.update({
-    where: { id: commentId },
-    data: { text: t },
-    select: { projectId: true },
+) {
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const t = text.trim();
+    if (!t) throw new UserError("Text darf nicht leer sein");
+    const c = await prisma.projectGroupComment.update({
+      where: { id: commentId },
+      data: { text: t },
+      select: { projectId: true },
+    });
+    revalidatePath(`/projects/${c.projectId}`);
   });
-  revalidatePath(`/projects/${c.projectId}`);
 }
 
-export async function deleteGroupComment(commentId: string): Promise<void> {
-  await requireRole(CAN_WRITE);
-  const c = await prisma.projectGroupComment.delete({
-    where: { id: commentId },
-    select: { projectId: true },
+export async function deleteGroupComment(commentId: string) {
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const c = await prisma.projectGroupComment.delete({
+      where: { id: commentId },
+      select: { projectId: true },
+    });
+    revalidatePath(`/projects/${c.projectId}`);
   });
-  revalidatePath(`/projects/${c.projectId}`);
 }

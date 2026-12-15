@@ -9,6 +9,7 @@ import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { savePdfAccentColor } from "./settings-actions";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 interface Props {
   initialColor: string;
@@ -33,7 +34,7 @@ export function PdfAccentColorForm({ initialColor }: Props) {
     e.preventDefault();
     startTransition(async () => {
       try {
-        await savePdfAccentColor(color);
+        unwrap(await savePdfAccentColor(color));
         toast.success("Akzentfarbe gespeichert");
       } catch (err) {
         toastError(err, "Speichern");
