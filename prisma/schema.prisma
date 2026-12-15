@@ -331,6 +331,10 @@ model Customer {
   // Auswahlliste für die zweite Namenszeile im Empfängerblock (z.B. Abteilung,
   // „c/o …"). Welche davon gedruckt wird, entscheidet Project.customerNameLine.
   nameLines     String[] @default([])
+  // Für die E-Rechnung: USt-IdNr. des Kunden und seine Käuferreferenz
+  // (bei Behörden die Leitweg-ID, sonst z.B. eine Bestell- oder Kundennummer).
+  vatId          String?
+  buyerReference String?
   notes         String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt

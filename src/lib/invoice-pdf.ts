@@ -31,7 +31,7 @@ const INDENT_1 = "    "; // Bereich
 const INDENT_2 = "        "; // Gruppe
 const INDENT_3 = "            "; // Item
 
-const INVOICE_PDF_INCLUDE = {
+export const INVOICE_PDF_INCLUDE = {
   relatedInvoice: {
     select: { number: true, date: true, dueDate: true, totalGross: true, totalNet: true },
   },

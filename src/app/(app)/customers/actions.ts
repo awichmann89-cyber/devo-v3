@@ -15,6 +15,8 @@ function normalize(input: unknown) {
     email: data.email?.trim() || null,
     phone: data.phone?.trim() || null,
     address: data.address?.trim() || null,
+    vatId: data.vatId?.replace(/\s+/g, "").toUpperCase() || null,
+    buyerReference: data.buyerReference?.trim() || null,
     nameLines: data.nameLines,
     notes: data.notes?.trim() || null,
   };

@@ -505,6 +505,8 @@ export interface SendDocumentEmailParams {
    * Profil gepflegt, daher als vertrauenswürdiges HTML eingebettet. */
   signatureHtml: string | null;
   attachment: { filename: string; bytes: Uint8Array };
+  /** Weitere Anhänge neben dem PDF — z.B. die E-Rechnung als XML. */
+  extraAttachments?: { filename: string; bytes: Uint8Array; contentType?: string }[];
 }
 
 /**
@@ -558,6 +560,11 @@ export async function sendDocumentEmail(
           filename: params.attachment.filename,
           content: Buffer.from(params.attachment.bytes),
         },
+        ...(params.extraAttachments ?? []).map((a) => ({
+          filename: a.filename,
+          content: Buffer.from(a.bytes),
+          ...(a.contentType ? { contentType: a.contentType } : {}),
+        })),
       ],
     });
     if (result.error) {

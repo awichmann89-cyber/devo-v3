@@ -22,6 +22,7 @@ import type { Customer } from "@prisma/client";
 import { splitAddress, joinAddress } from "@/lib/utils";
 import { toastError } from "@/lib/toast";
 import { unwrap } from "@/lib/action-result";
+import { InfoHint } from "@/components/ui/info-hint";
 
 interface Props {
   customer?: Customer;
@@ -48,6 +49,8 @@ export function CustomerDialog({
     contactPerson: customer?.contactPerson ?? "",
     email: customer?.email ?? "",
     phone: customer?.phone ?? "",
+    vatId: customer?.vatId ?? "",
+    buyerReference: customer?.buyerReference ?? "",
     addressStreet: initialAddr.street,
     addressZipCity: initialAddr.zipCity,
     nameLines: customer?.nameLines ?? [],
@@ -65,6 +68,8 @@ export function CustomerDialog({
         contactPerson: customer?.contactPerson ?? "",
         email: customer?.email ?? "",
         phone: customer?.phone ?? "",
+        vatId: customer?.vatId ?? "",
+        buyerReference: customer?.buyerReference ?? "",
         addressStreet: a.street,
         addressZipCity: a.zipCity,
         nameLines: customer?.nameLines ?? [],
@@ -86,6 +91,8 @@ export function CustomerDialog({
           contactPerson: form.contactPerson,
           email: form.email,
           phone: form.phone,
+          vatId: form.vatId,
+          buyerReference: form.buyerReference,
           address: joinAddress(form.addressStreet, form.addressZipCity),
           nameLines: form.nameLines,
           notes: form.notes,
@@ -207,6 +214,30 @@ export function CustomerDialog({
                   id="phone"
                   value={form.phone ?? ""}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="vatId">USt-IdNr.</Label>
+                <Input
+                  id="vatId"
+                  value={form.vatId ?? ""}
+                  onChange={(e) => setForm({ ...form, vatId: e.target.value })}
+                  placeholder="DE123456789"
+                />
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <Label htmlFor="buyerReference">Käuferreferenz</Label>
+                  <InfoHint text="Steht in der E-Rechnung. Bei Behörden und öffentlichen Auftraggebern ist das die Leitweg-ID; sonst eine Bestell- oder Kundennummer, falls der Kunde eine verlangt. Die E-Mail-Adresse oben wird in der E-Rechnung als elektronische Adresse des Kunden angegeben." />
+                </div>
+                <Input
+                  id="buyerReference"
+                  value={form.buyerReference ?? ""}
+                  onChange={(e) => setForm({ ...form, buyerReference: e.target.value })}
+                  placeholder="z.B. Leitweg-ID"
                 />
               </div>
             </div>

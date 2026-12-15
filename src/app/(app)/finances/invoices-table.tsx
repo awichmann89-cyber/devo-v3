@@ -33,7 +33,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { AlertTriangle, CheckCircle2, Download, Loader2, Mail, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, FileCode, Loader2, Mail, Trash2 } from "lucide-react";
+import { downloadEInvoice } from "@/lib/download-e-invoice";
 import { toast } from "sonner";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import {
@@ -401,6 +402,13 @@ export function InvoicesTable({ rows: invoices }: { rows: InvoiceVM[] }) {
                             fileName: true,
                           }}
                         />
+                        {inv.kind === "INVOICE" && (
+                          <RowAction
+                            icon={FileCode}
+                            label="E-Rechnung (XML) herunterladen"
+                            onClick={() => downloadEInvoice(inv.projectId, inv.id)}
+                          />
+                        )}
                         <RowAction
                           icon={Trash2}
                           label="Rechnung löschen"

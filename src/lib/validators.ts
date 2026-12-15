@@ -120,6 +120,9 @@ export const customerSchema = z.object({
     }),
   phone: z.string().max(50).optional().nullable(),
   address: z.string().max(500).optional().nullable(),
+  // Für die E-Rechnung: USt-IdNr. und Käuferreferenz (Leitweg-ID o.ä.).
+  vatId: z.string().max(20).optional().nullable(),
+  buyerReference: z.string().max(100).optional().nullable(),
   // Auswahlliste für die zweite Namenszeile — leere Einträge und Dubletten
   // werden verworfen.
   nameLines: z

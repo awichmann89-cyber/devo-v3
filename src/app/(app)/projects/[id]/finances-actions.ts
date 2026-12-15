@@ -10,6 +10,7 @@ import { buildSnapshotFromProject } from "@/lib/document-snapshot";
 import { companyFooterFor } from "@/lib/company-footer";
 import { buildQuotePdf } from "@/lib/quote-pdf";
 import { buildInvoicePdf } from "@/lib/invoice-pdf";
+import { buildInvoiceXml } from "@/lib/invoice-xml";
 import { buildOrderConfirmationPdf } from "@/lib/order-confirmation-pdf";
 import { sendDocumentEmail, getBaseUrl } from "@/lib/email";
 import { UserError, guard, unwrap } from "@/lib/action-result";
@@ -690,8 +691,23 @@ export async function sendInvoiceEmail(
     const built = await buildInvoicePdf(invoiceId);
     if (!built) throw new UserError("Rechnung nicht gefunden");
 
+    // Die E-Rechnung geht als zweite Datei mit. Fehlen dafür Angaben, wird
+    // trotzdem das PDF verschickt — der Aufrufer erfährt, was fehlt.
+    const xml = built.invoice.kind === "INVOICE" ? await buildInvoiceXml(invoiceId) : null;
+    const eInvoiceMissing = xml && !xml.ok ? xml.missing : null;
+
     const ok = await sendDocumentEmail({
       kind: "invoice",
+      extraAttachments:
+        xml && xml.ok
+          ? [
+              {
+                filename: xml.filename,
+                bytes: new TextEncoder().encode(xml.xml),
+                contentType: "application/xml",
+              },
+            ]
+          : [],
       documentNumber: built.invoice.number,
       to: trimmedTo,
       cc,
@@ -715,7 +731,13 @@ export async function sendInvoiceEmail(
     await markProjectInvoiced(inv);
     revalidatePath(`/projects/${built.invoice.projectId}`);
     revalidatePath("/finances/invoices");
-    return { sentAt, sentTo: trimmedTo };
+    return {
+      sentAt,
+      sentTo: trimmedTo,
+      /** true = XML lag bei; false = fehlte (Gründe in eInvoiceMissing); null = Mahnung. */
+      eInvoiceAttached: xml ? xml.ok : null,
+      eInvoiceMissing,
+    };
   });
 }
 

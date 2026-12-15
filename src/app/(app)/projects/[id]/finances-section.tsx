@@ -44,6 +44,7 @@ import {
   Loader2,
   Trash2,
   Download,
+  FileCode,
   ChevronDown,
   ChevronRight,
   CheckCircle2,
@@ -72,6 +73,7 @@ import {
   sendOrderConfirmationEmail,
 } from "./finances-actions";
 import { toastError } from "@/lib/toast";
+import { downloadEInvoice } from "@/lib/download-e-invoice";
 import type { CostingInput } from "@/lib/project-costing";
 import { RecalculationCard, type CostDocVM } from "./recalculation-card";
 import { useTransitionSaveStatus } from "@/lib/use-auto-save";
@@ -862,6 +864,16 @@ export function FinancesSection({
                             <Download className="h-3.5 w-3.5" />
                           </a>
                         </Button>
+                        {inv.kind === "INVOICE" && (
+                          <Button
+                            variant="ghost"
+                            size="iconXs"
+                            onClick={() => downloadEInvoice(projectId, inv.id)}
+                            title="E-Rechnung (XML) herunterladen"
+                          >
+                            <FileCode className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="iconXs"
@@ -1599,7 +1611,13 @@ function SendOrDownloadDialog({
         } else if (kind === "orderConfirmation") {
           unwrap(await sendOrderConfirmationEmail(documentId!, to, subject, body, copies));
         } else {
-          unwrap(await sendInvoiceEmail(documentId!, to, subject, body, copies));
+          const sent = unwrap(await sendInvoiceEmail(documentId!, to, subject, body, copies));
+          if (sent.eInvoiceAttached === false) {
+            toast.warning("Ohne E-Rechnung versendet", {
+              description: `Nur das PDF lag bei. Für die E-Rechnung fehlt noch: ${(sent.eInvoiceMissing ?? []).join("; ")}.`,
+              duration: 12000,
+            });
+          }
         }
         toast.success(`${label} ${documentNumber} per E-Mail versendet`);
         onOpenChange(false);
