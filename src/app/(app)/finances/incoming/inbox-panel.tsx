@@ -9,6 +9,7 @@ import { formatDate } from "@/lib/utils";
 import { toastError } from "@/lib/toast";
 import { dismissInboundEmail } from "./actions";
 import type { InboundEmailNoticeVM } from "./vm";
+import { unwrap } from "@/lib/action-result";
 
 /**
  * Hinweis auf das Eingangspostfach samt Adresse zum Kopieren, darunter Mails,
@@ -38,7 +39,7 @@ export function InboxPanel({
   function dismiss(id: string) {
     startTransition(async () => {
       try {
-        await dismissInboundEmail(id);
+        unwrap(await dismissInboundEmail(id));
         router.refresh();
       } catch (e) {
         toastError(e, "Ausblenden");

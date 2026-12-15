@@ -24,6 +24,7 @@ import {
   incomingInvoicePaymentSchema,
   incomingInvoiceSchema,
 } from "@/lib/validators";
+import { UserError, guard } from "@/lib/action-result";
 
 const MAX_MB = Math.round(MAX_INVOICE_UPLOAD_BYTES / 1024 / 1024);
 
@@ -46,25 +47,27 @@ export async function createIncomingInvoiceUploadToken(file: {
   size: number;
   contentType: string;
 }) {
-  await requireRole(CAN_WRITE);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
 
-  if (!Number.isFinite(file.size) || file.size <= 0) throw new Error("Datei ist leer");
-  if (file.size > MAX_INVOICE_UPLOAD_BYTES) {
-    throw new Error(`Datei ist größer als ${MAX_MB} MB`);
-  }
-  if (!isAllowedInvoiceType(file.contentType)) {
-    throw new Error("Nur PDF, Bild (JPG/PNG/WebP) oder E-Rechnungs-XML möglich.");
-  }
+    if (!Number.isFinite(file.size) || file.size <= 0) throw new UserError("Datei ist leer");
+    if (file.size > MAX_INVOICE_UPLOAD_BYTES) {
+      throw new UserError(`Datei ist größer als ${MAX_MB} MB`);
+    }
+    if (!isAllowedInvoiceType(file.contentType)) {
+      throw new UserError("Nur PDF, Bild (JPG/PNG/WebP) oder E-Rechnungs-XML möglich.");
+    }
 
-  const pathname = `${INCOMING_INVOICE_BLOB_PREFIX}${safeBlobName(file.name)}`;
-  const clientToken = await generateClientTokenFromReadWriteToken({
-    pathname,
-    addRandomSuffix: true,
-    maximumSizeInBytes: MAX_INVOICE_UPLOAD_BYTES,
-    allowedContentTypes: [file.contentType],
-    validUntil: Date.now() + 30 * 60 * 1000,
+    const pathname = `${INCOMING_INVOICE_BLOB_PREFIX}${safeBlobName(file.name)}`;
+    const clientToken = await generateClientTokenFromReadWriteToken({
+      pathname,
+      addRandomSuffix: true,
+      maximumSizeInBytes: MAX_INVOICE_UPLOAD_BYTES,
+      allowedContentTypes: [file.contentType],
+      validUntil: Date.now() + 30 * 60 * 1000,
+    });
+    return { clientToken, pathname, contentType: file.contentType };
   });
-  return { clientToken, pathname, contentType: file.contentType };
 }
 
 /**
@@ -79,83 +82,87 @@ export async function registerIncomingInvoiceUpload(blob: {
   url: string;
   pathname: string;
   name: string;
-}): Promise<{ id: string; docNumber: string }> {
-  const session = await requireRole(CAN_WRITE);
+}) {
+  return guard(async () => {
+    const session = await requireRole(CAN_WRITE);
 
-  if (!blob.pathname.startsWith(INCOMING_INVOICE_BLOB_PREFIX)) {
-    throw new Error("Upload gehört nicht zu den Eingangsrechnungen");
-  }
-  let meta;
-  try {
-    meta = await head(blob.url);
-  } catch {
-    throw new Error("Upload im Speicher nicht gefunden");
-  }
-  if (meta.pathname !== blob.pathname) {
-    throw new Error("Upload gehört nicht zu den Eingangsrechnungen");
-  }
-  if (meta.size > MAX_INVOICE_UPLOAD_BYTES) {
-    await del(meta.url).catch(() => null);
-    throw new Error(`Datei ist größer als ${MAX_MB} MB`);
-  }
+    if (!blob.pathname.startsWith(INCOMING_INVOICE_BLOB_PREFIX)) {
+      throw new UserError("Upload gehört nicht zu den Eingangsrechnungen");
+    }
+    let meta;
+    try {
+      meta = await head(blob.url);
+    } catch {
+      throw new UserError("Upload im Speicher nicht gefunden");
+    }
+    if (meta.pathname !== blob.pathname) {
+      throw new UserError("Upload gehört nicht zu den Eingangsrechnungen");
+    }
+    if (meta.size > MAX_INVOICE_UPLOAD_BYTES) {
+      await del(meta.url).catch(() => null);
+      throw new UserError(`Datei ist größer als ${MAX_MB} MB`);
+    }
 
-  const res = await fetch(meta.url);
-  if (!res.ok) throw new Error("Beleg konnte nicht gelesen werden");
-  const sha256 = createHash("sha256")
-    .update(Buffer.from(await res.arrayBuffer()))
-    .digest("hex");
+    const res = await fetch(meta.url);
+    if (!res.ok) throw new UserError("Beleg konnte nicht gelesen werden");
+    const sha256 = createHash("sha256")
+      .update(Buffer.from(await res.arrayBuffer()))
+      .digest("hex");
 
-  const duplicate = await prisma.incomingInvoice.findFirst({
-    where: { sha256, status: { not: "REJECTED" } },
-    select: { docNumber: true },
+    const duplicate = await prisma.incomingInvoice.findFirst({
+      where: { sha256, status: { not: "REJECTED" } },
+      select: { docNumber: true },
+    });
+    if (duplicate) {
+      await del(meta.url).catch(() => null);
+      throw new UserError(
+        `Dieser Beleg wurde bereits hochgeladen (${duplicate.docNumber}).`
+      );
+    }
+
+    const fileName =
+      blob.name.trim().slice(0, 255) || meta.pathname.split("/").pop() || "Beleg";
+
+    const created = await createIncomingInvoice({
+      source: "UPLOAD",
+      status: "INBOX",
+      fileName,
+      mimeType: meta.contentType || "application/octet-stream",
+      sizeBytes: meta.size,
+      blobUrl: meta.url,
+      blobPathname: meta.pathname,
+      sha256,
+      // Die Erkennung läuft nach der Antwort weiter; die Prüfansicht zeigt den
+      // Stand und lädt nach, sobald die Felder gefüllt sind.
+      extractionStatus: "PENDING",
+      extractionStartedAt: new Date(),
+      createdById: session.user.id,
+    });
+    after(() => runInvoiceExtraction(created.id));
+    revalidate();
+    return created;
   });
-  if (duplicate) {
-    await del(meta.url).catch(() => null);
-    throw new Error(
-      `Dieser Beleg wurde bereits hochgeladen (${duplicate.docNumber}).`
-    );
-  }
-
-  const fileName =
-    blob.name.trim().slice(0, 255) || meta.pathname.split("/").pop() || "Beleg";
-
-  const created = await createIncomingInvoice({
-    source: "UPLOAD",
-    status: "INBOX",
-    fileName,
-    mimeType: meta.contentType || "application/octet-stream",
-    sizeBytes: meta.size,
-    blobUrl: meta.url,
-    blobPathname: meta.pathname,
-    sha256,
-    // Die Erkennung läuft nach der Antwort weiter; die Prüfansicht zeigt den
-    // Stand und lädt nach, sobald die Felder gefüllt sind.
-    extractionStatus: "PENDING",
-    extractionStartedAt: new Date(),
-    createdById: session.user.id,
-  });
-  after(() => runInvoiceExtraction(created.id));
-  revalidate();
-  return created;
 }
 
 /** Räumt einen Blob auf, dessen DB-Eintrag nicht zustande kam. */
 export async function discardOrphanedInvoiceUpload(url: string) {
-  await requireRole(CAN_WRITE);
-  // Nur eigene Uploads dieses Bereichs und nur solche ohne DB-Eintrag —
-  // sonst ließe sich über die Action ein verbuchter Beleg löschen.
-  let meta;
-  try {
-    meta = await head(url);
-  } catch {
-    return;
-  }
-  if (!meta.pathname.startsWith(INCOMING_INVOICE_BLOB_PREFIX)) return;
-  const used = await prisma.incomingInvoice.count({
-    where: { blobPathname: meta.pathname },
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    // Nur eigene Uploads dieses Bereichs und nur solche ohne DB-Eintrag —
+    // sonst ließe sich über die Action ein verbuchter Beleg löschen.
+    let meta;
+    try {
+      meta = await head(url);
+    } catch {
+      return;
+    }
+    if (!meta.pathname.startsWith(INCOMING_INVOICE_BLOB_PREFIX)) return;
+    const used = await prisma.incomingInvoice.count({
+      where: { blobPathname: meta.pathname },
+    });
+    if (used > 0) return;
+    await del(meta.url).catch(() => null);
   });
-  if (used > 0) return;
-  await del(meta.url).catch(() => null);
 }
 
 // ---------- Erkennung ----------
@@ -166,103 +173,109 @@ export async function discardOrphanedInvoiceUpload(url: string) {
  */
 export async function rerunInvoiceExtraction(
   id: string
-): Promise<{ status: "DONE" | "FAILED" | "NONE"; error: string | null }> {
-  await requireRole(CAN_WRITE);
-  const inv = await prisma.incomingInvoice.findUnique({
-    where: { id },
-    select: { blobUrl: true, extractionStatus: true, extractionStartedAt: true },
-  });
-  if (!inv) throw new Error("Rechnung nicht gefunden");
-  if (!inv.blobUrl) throw new Error("Zu diesem Eintrag gibt es keinen Beleg");
-  const running =
-    inv.extractionStatus === "PENDING" &&
-    inv.extractionStartedAt !== null &&
-    Date.now() - inv.extractionStartedAt.getTime() < EXTRACTION_STALE_MS;
-  if (running) throw new Error("Die Erkennung läuft bereits");
+) {
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const inv = await prisma.incomingInvoice.findUnique({
+      where: { id },
+      select: { blobUrl: true, extractionStatus: true, extractionStartedAt: true },
+    });
+    if (!inv) throw new UserError("Rechnung nicht gefunden");
+    if (!inv.blobUrl) throw new UserError("Zu diesem Eintrag gibt es keinen Beleg");
+    const running =
+      inv.extractionStatus === "PENDING" &&
+      inv.extractionStartedAt !== null &&
+      Date.now() - inv.extractionStartedAt.getTime() < EXTRACTION_STALE_MS;
+    if (running) throw new UserError("Die Erkennung läuft bereits");
 
-  await runInvoiceExtraction(id);
-  revalidate(id);
-  const after = await prisma.incomingInvoice.findUnique({
-    where: { id },
-    select: { extractionStatus: true, extractionError: true },
+    await runInvoiceExtraction(id);
+    revalidate(id);
+    const after = await prisma.incomingInvoice.findUnique({
+      where: { id },
+      select: { extractionStatus: true, extractionError: true },
+    });
+    if (after?.extractionStatus === "DONE") return { status: "DONE", error: null };
+    if (after?.extractionStatus === "FAILED") {
+      return { status: "FAILED", error: after.extractionError };
+    }
+    return {
+      status: "NONE",
+      error: isAiExtractionConfigured()
+        ? null
+        : "Der Beleg ist keine E-Rechnung, und die KI-Erkennung ist nicht eingerichtet.",
+    };
   });
-  if (after?.extractionStatus === "DONE") return { status: "DONE", error: null };
-  if (after?.extractionStatus === "FAILED") {
-    return { status: "FAILED", error: after.extractionError };
-  }
-  return {
-    status: "NONE",
-    error: isAiExtractionConfigured()
-      ? null
-      : "Der Beleg ist keine E-Rechnung, und die KI-Erkennung ist nicht eingerichtet.",
-  };
 }
 
 /**
  * Legt aus den erkannten Rechnungssteller-Daten einen Lieferanten an und
  * trägt ihn an der Rechnung ein.
  */
-export async function createSupplierFromExtraction(id: string): Promise<{ name: string }> {
-  await requireRole(CAN_WRITE);
-  const inv = await prisma.incomingInvoice.findUnique({
-    where: { id },
-    select: { status: true, supplierId: true, extraction: true, costKind: true },
-  });
-  if (!inv) throw new Error("Rechnung nicht gefunden");
-  if (inv.supplierId) throw new Error("Die Rechnung hat bereits einen Lieferanten");
-  const seller = parseStoredExtraction(inv.extraction)?.seller;
-  const name = seller?.name?.trim().slice(0, 200);
-  if (!seller || !name) throw new Error("Auf dem Beleg wurde kein Lieferant erkannt");
-
-  const iban = normalizeIban(seller.iban);
-  const address = [seller.street, [seller.zip, seller.city].filter(Boolean).join(" ")]
-    .filter(Boolean)
-    .join("\n");
-  const country = seller.country?.trim().toUpperCase();
-
-  let supplier;
-  try {
-    supplier = await prisma.supplier.create({
-      data: {
-        name,
-        contactPerson: seller.contactPerson?.trim().slice(0, 200) || null,
-        email: seller.email?.trim().slice(0, 200) || null,
-        phone: seller.phone?.trim().slice(0, 100) || null,
-        address: address.slice(0, 500) || null,
-        // Eine falsch gelesene IBAN lieber weglassen als falsch überweisen.
-        iban: iban && isValidIban(iban) ? iban : null,
-        bic: seller.bic?.replace(/\s+/g, "").toUpperCase().slice(0, 11) || null,
-        vatId: seller.vatId?.replace(/\s+/g, "").toUpperCase().slice(0, 30) || null,
-        country: country && /^[A-Z]{2}$/.test(country) ? country : "DE",
-      },
-      select: { id: true, name: true },
+export async function createSupplierFromExtraction(id: string) {
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const inv = await prisma.incomingInvoice.findUnique({
+      where: { id },
+      select: { status: true, supplierId: true, extraction: true, costKind: true },
     });
-  } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      throw new Error(
-        `Einen Lieferanten „${name}“ gibt es schon — bitte oben im Formular auswählen.`
-      );
+    if (!inv) throw new UserError("Rechnung nicht gefunden");
+    if (inv.supplierId) throw new UserError("Die Rechnung hat bereits einen Lieferanten");
+    const seller = parseStoredExtraction(inv.extraction)?.seller;
+    const name = seller?.name?.trim().slice(0, 200);
+    if (!seller || !name) throw new UserError("Auf dem Beleg wurde kein Lieferant erkannt");
+
+    const iban = normalizeIban(seller.iban);
+    const address = [seller.street, [seller.zip, seller.city].filter(Boolean).join(" ")]
+      .filter(Boolean)
+      .join("\n");
+    const country = seller.country?.trim().toUpperCase();
+
+    let supplier;
+    try {
+      supplier = await prisma.supplier.create({
+        data: {
+          name,
+          contactPerson: seller.contactPerson?.trim().slice(0, 200) || null,
+          email: seller.email?.trim().slice(0, 200) || null,
+          phone: seller.phone?.trim().slice(0, 100) || null,
+          address: address.slice(0, 500) || null,
+          // Eine falsch gelesene IBAN lieber weglassen als falsch überweisen.
+          iban: iban && isValidIban(iban) ? iban : null,
+          bic: seller.bic?.replace(/\s+/g, "").toUpperCase().slice(0, 11) || null,
+          vatId: seller.vatId?.replace(/\s+/g, "").toUpperCase().slice(0, 30) || null,
+          country: country && /^[A-Z]{2}$/.test(country) ? country : "DE",
+        },
+        select: { id: true, name: true },
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+        throw new UserError(
+          `Einen Lieferanten „${name}“ gibt es schon — bitte oben im Formular auswählen.`
+        );
+      }
+      throw e;
     }
-    throw e;
-  }
-  await prisma.incomingInvoice.update({
-    where: { id },
-    data: { supplierId: supplier.id },
-    select: { id: true },
+    await prisma.incomingInvoice.update({
+      where: { id },
+      data: { supplierId: supplier.id },
+      select: { id: true },
+    });
+    revalidate(id);
+    return { name: supplier.name };
   });
-  revalidate(id);
-  return { name: supplier.name };
 }
 
 /** Blendet eine Postfach-Mail ohne Beleg aus der Hinweisliste aus. */
 export async function dismissInboundEmail(id: string) {
-  await requireRole(CAN_WRITE);
-  await prisma.inboundEmail.update({
-    where: { id },
-    data: { dismissedAt: new Date() },
-    select: { id: true },
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    await prisma.inboundEmail.update({
+      where: { id },
+      data: { dismissedAt: new Date() },
+      select: { id: true },
+    });
+    revalidate();
   });
-  revalidate();
 }
 
 // ---------- Stammfelder ----------
@@ -303,7 +316,7 @@ async function dueReminderReset(
     where: { id },
     select: { dueDate: true },
   });
-  if (!current) throw new Error("Rechnung nicht gefunden");
+  if (!current) throw new UserError("Rechnung nicht gefunden");
   const same = (current.dueDate?.getTime() ?? null) === (dueDate?.getTime() ?? null);
   return same ? {} : { dueNotifiedAt: null };
 }
@@ -333,7 +346,7 @@ async function assertVatFieldsUnchanged(id: string, data: ReturnType<typeof norm
     num(current.totalGross) !== data.totalGross ||
     current.reverseCharge !== data.reverseCharge;
   if (changed) {
-    throw new Error(
+    throw new UserError(
       `Die Rechnung steckt in der abgegebenen Umsatzsteuer-Voranmeldung ${current.vatReturn.periodKey} — Datum und Beträge lassen sich erst ändern, wenn dort die Abgabe zurückgenommen ist.`
     );
   }
@@ -342,30 +355,34 @@ async function assertVatFieldsUnchanged(id: string, data: ReturnType<typeof norm
 /** Rechnung ohne Datei von Hand erfassen (z.B. Papierbeleg, Abo-Abbuchung). */
 export async function createManualIncomingInvoice(
   input: unknown
-): Promise<{ id: string; docNumber: string }> {
-  const session = await requireRole(CAN_WRITE);
-  const data = normalize(input);
-  const created = await createIncomingInvoice({
-    ...data,
-    source: "MANUAL",
-    status: "INBOX",
-    createdById: session.user.id,
+) {
+  return guard(async () => {
+    const session = await requireRole(CAN_WRITE);
+    const data = normalize(input);
+    const created = await createIncomingInvoice({
+      ...data,
+      source: "MANUAL",
+      status: "INBOX",
+      createdById: session.user.id,
+    });
+    revalidate();
+    return created;
   });
-  revalidate();
-  return created;
 }
 
 export async function updateIncomingInvoice(id: string, input: unknown) {
-  await requireRole(CAN_WRITE);
-  const data = normalize(input);
-  await assertVatFieldsUnchanged(id, data);
-  const reset = await dueReminderReset(id, data.dueDate);
-  await prisma.incomingInvoice.update({
-    where: { id },
-    data: { ...data, ...reset },
-    select: { id: true },
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const data = normalize(input);
+    await assertVatFieldsUnchanged(id, data);
+    const reset = await dueReminderReset(id, data.dueDate);
+    await prisma.incomingInvoice.update({
+      where: { id },
+      data: { ...data, ...reset },
+      select: { id: true },
+    });
+    revalidate(id);
   });
-  revalidate(id);
 }
 
 /**
@@ -374,110 +391,118 @@ export async function updateIncomingInvoice(id: string, input: unknown) {
  * lückenhaft sein.
  */
 export async function approveIncomingInvoice(id: string, input: unknown) {
-  await requireRole(CAN_WRITE);
-  const data = normalize(input);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const data = normalize(input);
 
-  const missing: string[] = [];
-  if (!data.supplierId) missing.push("Lieferant");
-  if (!data.number) missing.push("Rechnungsnummer");
-  if (!data.costKind) missing.push("Kostenart");
-  if (!data.invoiceDate) missing.push("Rechnungsdatum");
-  if (!data.dueDate) missing.push("Fälligkeit");
-  if (!(data.totalGross != null && data.totalGross > 0)) missing.push("Brutto-Betrag");
-  if (missing.length > 0) {
-    throw new Error(`Für die Freigabe fehlt noch: ${missing.join(", ")}.`);
-  }
+    const missing: string[] = [];
+    if (!data.supplierId) missing.push("Lieferant");
+    if (!data.number) missing.push("Rechnungsnummer");
+    if (!data.costKind) missing.push("Kostenart");
+    if (!data.invoiceDate) missing.push("Rechnungsdatum");
+    if (!data.dueDate) missing.push("Fälligkeit");
+    if (!(data.totalGross != null && data.totalGross > 0)) missing.push("Brutto-Betrag");
+    if (missing.length > 0) {
+      throw new UserError(`Für die Freigabe fehlt noch: ${missing.join(", ")}.`);
+    }
 
-  // Gleicher Lieferant + gleiche Rechnungsnummer = dieselbe Rechnung, auch
-  // wenn die Datei eine andere ist (z.B. Scan statt Original-PDF).
-  const duplicate = await prisma.incomingInvoice.findFirst({
-    where: {
-      id: { not: id },
-      supplierId: data.supplierId,
-      number: data.number,
-      status: { not: "REJECTED" },
-    },
-    select: { docNumber: true },
+    // Gleicher Lieferant + gleiche Rechnungsnummer = dieselbe Rechnung, auch
+    // wenn die Datei eine andere ist (z.B. Scan statt Original-PDF).
+    const duplicate = await prisma.incomingInvoice.findFirst({
+      where: {
+        id: { not: id },
+        supplierId: data.supplierId,
+        number: data.number,
+        status: { not: "REJECTED" },
+      },
+      select: { docNumber: true },
+    });
+    if (duplicate) {
+      throw new UserError(
+        `Diese Rechnungsnummer ist für den Lieferanten schon erfasst (${duplicate.docNumber}).`
+      );
+    }
+
+    await assertVatFieldsUnchanged(id, data);
+    const reset = await dueReminderReset(id, data.dueDate);
+    await prisma.incomingInvoice.update({
+      where: { id },
+      data: { ...data, ...reset, status: "APPROVED" },
+      select: { id: true },
+    });
+    revalidate(id);
   });
-  if (duplicate) {
-    throw new Error(
-      `Diese Rechnungsnummer ist für den Lieferanten schon erfasst (${duplicate.docNumber}).`
-    );
-  }
-
-  await assertVatFieldsUnchanged(id, data);
-  const reset = await dueReminderReset(id, data.dueDate);
-  await prisma.incomingInvoice.update({
-    where: { id },
-    data: { ...data, ...reset, status: "APPROVED" },
-    select: { id: true },
-  });
-  revalidate(id);
 }
 
 /** Ablehnen (Dublette, falscher Empfänger, …) bzw. zurück in „Zu prüfen". */
 export async function setIncomingInvoiceRejected(id: string, rejected: boolean) {
-  await requireRole(CAN_WRITE);
-  const inv = await prisma.incomingInvoice.findUnique({
-    where: { id },
-    select: { paidAt: true, vatReturn: { select: { periodKey: true } } },
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const inv = await prisma.incomingInvoice.findUnique({
+      where: { id },
+      select: { paidAt: true, vatReturn: { select: { periodKey: true } } },
+    });
+    if (!inv) throw new UserError("Rechnung nicht gefunden");
+    if (inv.vatReturn) {
+      throw new UserError(
+        `Die Rechnung steckt in der abgegebenen Umsatzsteuer-Voranmeldung ${inv.vatReturn.periodKey} — erst dort die Abgabe zurücknehmen.`
+      );
+    }
+    if (rejected && inv.paidAt) {
+      throw new UserError("Eine bezahlte Rechnung kann nicht abgelehnt werden.");
+    }
+    await prisma.incomingInvoice.update({
+      where: { id },
+      data: { status: rejected ? "REJECTED" : "INBOX" },
+      select: { id: true },
+    });
+    revalidate(id);
   });
-  if (!inv) throw new Error("Rechnung nicht gefunden");
-  if (inv.vatReturn) {
-    throw new Error(
-      `Die Rechnung steckt in der abgegebenen Umsatzsteuer-Voranmeldung ${inv.vatReturn.periodKey} — erst dort die Abgabe zurücknehmen.`
-    );
-  }
-  if (rejected && inv.paidAt) {
-    throw new Error("Eine bezahlte Rechnung kann nicht abgelehnt werden.");
-  }
-  await prisma.incomingInvoice.update({
-    where: { id },
-    data: { status: rejected ? "REJECTED" : "INBOX" },
-    select: { id: true },
-  });
-  revalidate(id);
 }
 
 // ---------- Zahlung ----------
 
 export async function markIncomingInvoicePaid(id: string, input: unknown) {
-  await requireRole(CAN_WRITE);
-  const d = incomingInvoicePaymentSchema.parse(input);
-  const inv = await prisma.incomingInvoice.findUnique({
-    where: { id },
-    select: { status: true },
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const d = incomingInvoicePaymentSchema.parse(input);
+    const inv = await prisma.incomingInvoice.findUnique({
+      where: { id },
+      select: { status: true },
+    });
+    if (!inv) throw new UserError("Rechnung nicht gefunden");
+    if (inv.status !== "APPROVED") {
+      throw new UserError("Nur geprüfte Rechnungen können als bezahlt markiert werden.");
+    }
+    await prisma.incomingInvoice.update({
+      where: { id },
+      data: {
+        paidAt: d.paidAt,
+        paidAmount: round2(d.paidAmount),
+        paymentAccountId: d.paymentAccountId,
+        paymentMethodId: d.paymentMethodId,
+      },
+      select: { id: true },
+    });
+    revalidate(id);
   });
-  if (!inv) throw new Error("Rechnung nicht gefunden");
-  if (inv.status !== "APPROVED") {
-    throw new Error("Nur geprüfte Rechnungen können als bezahlt markiert werden.");
-  }
-  await prisma.incomingInvoice.update({
-    where: { id },
-    data: {
-      paidAt: d.paidAt,
-      paidAmount: round2(d.paidAmount),
-      paymentAccountId: d.paymentAccountId,
-      paymentMethodId: d.paymentMethodId,
-    },
-    select: { id: true },
-  });
-  revalidate(id);
 }
 
 export async function unmarkIncomingInvoicePaid(id: string) {
-  await requireRole(CAN_WRITE);
-  await prisma.incomingInvoice.update({
-    where: { id },
-    data: {
-      paidAt: null,
-      paidAmount: null,
-      paymentAccountId: null,
-      paymentMethodId: null,
-    },
-    select: { id: true },
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    await prisma.incomingInvoice.update({
+      where: { id },
+      data: {
+        paidAt: null,
+        paidAmount: null,
+        paymentAccountId: null,
+        paymentMethodId: null,
+      },
+      select: { id: true },
+    });
+    revalidate(id);
   });
-  revalidate(id);
 }
 
 // ---------- Zuordnung ----------
@@ -488,71 +513,73 @@ export async function unmarkIncomingInvoicePaid(id: string) {
  * „nicht zugeordnet" stehen.
  */
 export async function saveCostAllocations(id: string, input: unknown) {
-  await requireRole(CAN_WRITE);
-  const rows = costAllocationsSchema.parse(input);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const rows = costAllocationsSchema.parse(input);
 
-  const inv = await prisma.incomingInvoice.findUnique({
-    where: { id },
-    select: {
-      status: true,
-      totalNet: true,
-      allocations: { select: { projectId: true } },
-    },
-  });
-  if (!inv) throw new Error("Rechnung nicht gefunden");
-  if (inv.status === "REJECTED") {
-    throw new Error("Abgelehnte Rechnungen lassen sich nicht zuordnen");
-  }
-  if (rows.length > 0 && inv.totalNet === null) {
-    throw new Error("Erst den Netto-Betrag der Rechnung speichern");
-  }
-  const total = Number(inv.totalNet ?? 0);
-  const sum = rows.reduce((s, r) => s + r.amountNet, 0);
-  if (rows.length > 0 && Math.abs(sum) - Math.abs(total) >= 0.01) {
-    throw new Error("Die Zuordnung übersteigt den Netto-Betrag der Rechnung");
-  }
-  if (rows.some((r) => r.projectId && r.costKind === "OVERHEAD")) {
-    throw new Error("Gemeinkosten gehören zu keinem Projekt");
-  }
-
-  // Eine gewählte Ausgangsrechnung muss zum Projekt der Zeile gehören.
-  const invoiceIds = [...new Set(rows.flatMap((r) => (r.invoiceId ? [r.invoiceId] : [])))];
-  if (invoiceIds.length > 0) {
-    const invoices = await prisma.invoice.findMany({
-      where: { id: { in: invoiceIds } },
-      select: { id: true, projectId: true },
+    const inv = await prisma.incomingInvoice.findUnique({
+      where: { id },
+      select: {
+        status: true,
+        totalNet: true,
+        allocations: { select: { projectId: true } },
+      },
     });
-    const projectOf = new Map(invoices.map((i) => [i.id, i.projectId]));
-    if (rows.some((r) => r.invoiceId && projectOf.get(r.invoiceId) !== r.projectId)) {
-      throw new Error("Die Ausgangsrechnung gehört nicht zum gewählten Projekt");
+    if (!inv) throw new UserError("Rechnung nicht gefunden");
+    if (inv.status === "REJECTED") {
+      throw new UserError("Abgelehnte Rechnungen lassen sich nicht zuordnen");
     }
-  }
+    if (rows.length > 0 && inv.totalNet === null) {
+      throw new UserError("Erst den Netto-Betrag der Rechnung speichern");
+    }
+    const total = Number(inv.totalNet ?? 0);
+    const sum = rows.reduce((s, r) => s + r.amountNet, 0);
+    if (rows.length > 0 && Math.abs(sum) - Math.abs(total) >= 0.01) {
+      throw new UserError("Die Zuordnung übersteigt den Netto-Betrag der Rechnung");
+    }
+    if (rows.some((r) => r.projectId && r.costKind === "OVERHEAD")) {
+      throw new UserError("Gemeinkosten gehören zu keinem Projekt");
+    }
 
-  await prisma.$transaction([
-    prisma.costAllocation.deleteMany({ where: { incomingInvoiceId: id } }),
-    prisma.costAllocation.createMany({
-      data: rows.map((r, i) => ({
-        incomingInvoiceId: id,
-        projectId: r.projectId,
-        // Ohne Projekt sind es per Definition Gemeinkosten.
-        costKind: r.projectId ? r.costKind : "OVERHEAD",
-        amountNet: round2(r.amountNet),
-        invoiceId: r.projectId ? (r.invoiceId ?? null) : null,
-        note: r.note || null,
-        sortOrder: i,
-      })),
-    }),
-  ]);
+    // Eine gewählte Ausgangsrechnung muss zum Projekt der Zeile gehören.
+    const invoiceIds = [...new Set(rows.flatMap((r) => (r.invoiceId ? [r.invoiceId] : [])))];
+    if (invoiceIds.length > 0) {
+      const invoices = await prisma.invoice.findMany({
+        where: { id: { in: invoiceIds } },
+        select: { id: true, projectId: true },
+      });
+      const projectOf = new Map(invoices.map((i) => [i.id, i.projectId]));
+      if (rows.some((r) => r.invoiceId && projectOf.get(r.invoiceId) !== r.projectId)) {
+        throw new UserError("Die Ausgangsrechnung gehört nicht zum gewählten Projekt");
+      }
+    }
 
-  revalidate(id);
-  const projectIds = new Set([
-    ...inv.allocations.map((a) => a.projectId),
-    ...rows.map((r) => r.projectId),
-  ]);
-  for (const projectId of projectIds) {
-    if (projectId) revalidatePath(`/projects/${projectId}`);
-  }
-  revalidatePath("/finances/forecast");
+    await prisma.$transaction([
+      prisma.costAllocation.deleteMany({ where: { incomingInvoiceId: id } }),
+      prisma.costAllocation.createMany({
+        data: rows.map((r, i) => ({
+          incomingInvoiceId: id,
+          projectId: r.projectId,
+          // Ohne Projekt sind es per Definition Gemeinkosten.
+          costKind: r.projectId ? r.costKind : "OVERHEAD",
+          amountNet: round2(r.amountNet),
+          invoiceId: r.projectId ? (r.invoiceId ?? null) : null,
+          note: r.note || null,
+          sortOrder: i,
+        })),
+      }),
+    ]);
+
+    revalidate(id);
+    const projectIds = new Set([
+      ...inv.allocations.map((a) => a.projectId),
+      ...rows.map((r) => r.projectId),
+    ]);
+    for (const projectId of projectIds) {
+      if (projectId) revalidatePath(`/projects/${projectId}`);
+    }
+    revalidatePath("/finances/forecast");
+  });
 }
 
 // ---------- Löschen ----------
@@ -563,24 +590,26 @@ export async function saveCostAllocations(id: string, input: unknown) {
  * abgelehnt statt gelöscht.
  */
 export async function deleteIncomingInvoice(id: string) {
-  await requireRole(CAN_WRITE);
-  const inv = await prisma.incomingInvoice.findUnique({
-    where: { id },
-    select: { status: true, paidAt: true, blobUrl: true },
-  });
-  if (!inv) throw new Error("Rechnung nicht gefunden");
-  if (inv.status === "APPROVED" || inv.paidAt) {
-    throw new Error(
-      "Geprüfte Rechnungen können nicht gelöscht werden — stattdessen ablehnen."
-    );
-  }
-  if (inv.blobUrl) {
-    try {
-      await del(inv.blobUrl);
-    } catch (e) {
-      console.error("Blob-Delete fehlgeschlagen:", e);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const inv = await prisma.incomingInvoice.findUnique({
+      where: { id },
+      select: { status: true, paidAt: true, blobUrl: true },
+    });
+    if (!inv) throw new UserError("Rechnung nicht gefunden");
+    if (inv.status === "APPROVED" || inv.paidAt) {
+      throw new UserError(
+        "Geprüfte Rechnungen können nicht gelöscht werden — stattdessen ablehnen."
+      );
     }
-  }
-  await prisma.incomingInvoice.delete({ where: { id } });
-  revalidate();
+    if (inv.blobUrl) {
+      try {
+        await del(inv.blobUrl);
+      } catch (e) {
+        console.error("Blob-Delete fehlgeschlagen:", e);
+      }
+    }
+    await prisma.incomingInvoice.delete({ where: { id } });
+    revalidate();
+  });
 }

@@ -18,6 +18,7 @@ import {
   discardOrphanedInvoiceUpload,
   registerIncomingInvoiceUpload,
 } from "./actions";
+import { unwrap } from "@/lib/action-result";
 
 const MAX_MB = Math.round(MAX_INVOICE_UPLOAD_BYTES / 1024 / 1024);
 
@@ -48,11 +49,11 @@ export function InvoiceUploadZone() {
     let orphanUrl: string | null = null;
     try {
       const { clientToken, pathname, contentType } =
-        await createIncomingInvoiceUploadToken({
+        unwrap(await createIncomingInvoiceUploadToken({
           name: file.name,
           size: file.size,
           contentType: file.type,
-        });
+        }));
       const blob = await put(pathname, file, {
         access: "public",
         token: clientToken,
@@ -60,18 +61,18 @@ export function InvoiceUploadZone() {
         multipart: file.size > MULTIPART_THRESHOLD_BYTES,
       });
       orphanUrl = blob.url;
-      const created = await registerIncomingInvoiceUpload({
+      const created = unwrap(await registerIncomingInvoiceUpload({
         url: blob.url,
         pathname: blob.pathname,
         name: file.name,
-      });
+      }));
       orphanUrl = null;
       toast.success(`Beleg ${created.docNumber} hochgeladen`, { description: file.name });
       return created.id;
     } catch (e) {
       if (orphanUrl) {
         try {
-          await discardOrphanedInvoiceUpload(orphanUrl);
+          unwrap(await discardOrphanedInvoiceUpload(orphanUrl));
         } catch {
           // Aufräumen ist best effort — der eigentliche Fehler zählt.
         }

@@ -34,6 +34,7 @@ import type { VatFormRow, VatPurchaseItem, VatSaleItem } from "@/lib/vat";
 import { formatDay, type VatPeriod } from "@/lib/vat-periods";
 import { fileVatReturn, unfileVatReturn } from "./actions";
 import { ExportDialog } from "./export-dialog";
+import { unwrap } from "@/lib/action-result";
 
 export interface TaxExportVM {
   id: string;
@@ -492,7 +493,7 @@ export function TaxView({
         confirmLabel="Als abgegeben markieren"
         pending={pending}
         onConfirm={() =>
-          run(() => fileVatReturn(period.key), `${period.label} als abgegeben markiert`, "Markieren")
+          run(() => fileVatReturn(period.key).then(unwrap), `${period.label} als abgegeben markiert`, "Markieren")
         }
       />
       <ConfirmDialog
@@ -503,7 +504,7 @@ export function TaxView({
         confirmLabel="Zurücknehmen"
         pending={pending}
         onConfirm={() =>
-          filed && run(() => unfileVatReturn(filed.id), "Abgabe zurückgenommen", "Zurücknehmen")
+          filed && run(() => unfileVatReturn(filed.id).then(unwrap), "Abgabe zurückgenommen", "Zurücknehmen")
         }
       />
       <ExportDialog

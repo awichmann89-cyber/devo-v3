@@ -28,6 +28,7 @@ import type {
 } from "@/lib/invoice-extraction/types";
 import { createSupplierFromExtraction, rerunInvoiceExtraction } from "../actions";
 import type { IncomingInvoiceVM } from "../vm";
+import { unwrap } from "@/lib/action-result";
 
 const MATCH_LABEL: Record<SupplierMatchReason, string> = {
   vatId: "USt-ID",
@@ -71,7 +72,7 @@ export function ExtractionCard({
   function handleRerun() {
     startTransition(async () => {
       try {
-        const result = await rerunInvoiceExtraction(invoice.id);
+        const result = unwrap(await rerunInvoiceExtraction(invoice.id));
         if (result.status === "DONE") toast.success("Beleg ausgelesen");
         else if (result.error) toast.error(result.error);
         router.refresh();
@@ -84,7 +85,7 @@ export function ExtractionCard({
   function handleCreateSupplier() {
     startTransition(async () => {
       try {
-        const created = await createSupplierFromExtraction(invoice.id);
+        const created = unwrap(await createSupplierFromExtraction(invoice.id));
         toast.success(`Lieferant „${created.name}“ angelegt`);
         router.refresh();
       } catch (e) {

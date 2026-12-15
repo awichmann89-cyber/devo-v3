@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { toastError } from "@/lib/toast";
 import type { VatPeriod } from "@/lib/vat-periods";
 import { createTaxExport } from "./actions";
+import { unwrap } from "@/lib/action-result";
 
 type Preset = "period" | "quarter" | "year" | "custom";
 
@@ -76,13 +77,13 @@ export function ExportDialog({
   function handleExport() {
     startTransition(async () => {
       try {
-        const result = await createTaxExport({
+        const result = unwrap(await createTaxExport({
           start: range.start,
           end: range.end,
           incomingFiles,
           outgoingPdfs,
           includeUnchecked,
-        });
+        }));
         const { counts } = result;
         toast.success("Export erstellt", {
           description: `${counts.outgoing} Ausgangs- und ${counts.incoming} Eingangsrechnungen, ${counts.files} Dateien${

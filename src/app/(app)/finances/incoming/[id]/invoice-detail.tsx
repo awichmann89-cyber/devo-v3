@@ -66,6 +66,7 @@ import type {
   PaymentMethodOption,
   SupplierOption,
 } from "../vm";
+import { unwrap } from "@/lib/action-result";
 
 const NONE = "__none__";
 const VAT_RATES = ["19", "7", "0"];
@@ -245,9 +246,9 @@ export function InvoiceDetail({
       // Eine bereits freigegebene Rechnung bleibt freigegeben — und muss
       // deshalb weiter vollständig sein.
       if (invoice.status === "APPROVED") {
-        await approveIncomingInvoice(invoice.id, payload());
+        unwrap(await approveIncomingInvoice(invoice.id, payload()));
       } else {
-        await updateIncomingInvoice(invoice.id, payload());
+        unwrap(await updateIncomingInvoice(invoice.id, payload()));
       }
       toast.success("Eingangsrechnung gespeichert");
       setDirty(false);
@@ -257,7 +258,7 @@ export function InvoiceDetail({
   function handleApprove() {
     run(
       async () => {
-        await approveIncomingInvoice(invoice.id, payload());
+        unwrap(await approveIncomingInvoice(invoice.id, payload()));
         toast.success(`${invoice.docNumber} geprüft und freigegeben`);
         setDirty(false);
       },
@@ -269,7 +270,7 @@ export function InvoiceDetail({
   function handleReject(rejected: boolean) {
     run(
       async () => {
-        await setIncomingInvoiceRejected(invoice.id, rejected);
+        unwrap(await setIncomingInvoiceRejected(invoice.id, rejected));
         toast.success(rejected ? "Eingangsrechnung abgelehnt" : "Zurück in „Zu prüfen“");
       },
       "Ändern",
@@ -279,7 +280,7 @@ export function InvoiceDetail({
 
   function handleUnpay() {
     run(async () => {
-      await unmarkIncomingInvoicePaid(invoice.id);
+      unwrap(await unmarkIncomingInvoicePaid(invoice.id));
       toast.success("Zahlung zurückgenommen");
     }, "Ändern");
   }
@@ -287,7 +288,7 @@ export function InvoiceDetail({
   function handleDelete() {
     run(
       async () => {
-        await deleteIncomingInvoice(invoice.id);
+        unwrap(await deleteIncomingInvoice(invoice.id));
         toast.success(`Eingangsrechnung ${invoice.docNumber} gelöscht`);
         router.push("/finances/incoming");
       },

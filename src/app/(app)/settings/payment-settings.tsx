@@ -45,6 +45,7 @@ import {
   setPaymentAccountActive,
   setPaymentMethodActive,
 } from "./payment-actions";
+import { unwrap } from "@/lib/action-result";
 
 export interface PaymentAccountVM {
   id: string;
@@ -83,7 +84,7 @@ export function PaymentAccountsCard({ accounts }: { accounts: PaymentAccountVM[]
     if (!deleting) return;
     const target = deleting;
     run(async () => {
-      const { deactivated } = await deletePaymentAccount(target.id);
+      const { deactivated } = unwrap(await deletePaymentAccount(target.id));
       if (deactivated) {
         toast.info(`${target.name} wurde schon benutzt — auf inaktiv gesetzt`);
       } else {
@@ -134,7 +135,7 @@ export function PaymentAccountsCard({ accounts }: { accounts: PaymentAccountVM[]
                       disabled={pending}
                       onClick={() =>
                         run(async () => {
-                          await setDefaultPaymentAccount(a.id);
+                          unwrap(await setDefaultPaymentAccount(a.id));
                           toast.success(`${a.name} ist jetzt Standard`);
                         }, "Speichern")
                       }
@@ -146,7 +147,7 @@ export function PaymentAccountsCard({ accounts }: { accounts: PaymentAccountVM[]
                     disabled={pending}
                     onClick={() =>
                       run(async () => {
-                        await setPaymentAccountActive(a.id, !a.active);
+                        unwrap(await setPaymentAccountActive(a.id, !a.active));
                         toast.success(a.active ? "Konto deaktiviert" : "Konto aktiviert");
                       }, "Speichern")
                     }
@@ -220,7 +221,7 @@ function AccountDialog({
     e.preventDefault();
     startTransition(async () => {
       try {
-        await savePaymentAccount(account?.id ?? null, { name, kind, identifier });
+        unwrap(await savePaymentAccount(account?.id ?? null, { name, kind, identifier }));
         toast.success(isEdit ? "Konto aktualisiert" : "Konto angelegt");
         onClose();
       } catch (err) {
@@ -319,7 +320,7 @@ export function PaymentMethodsCard({ methods }: { methods: PaymentMethodVM[] }) 
     if (!deleting) return;
     const target = deleting;
     run(async () => {
-      const { deactivated } = await deletePaymentMethod(target.id);
+      const { deactivated } = unwrap(await deletePaymentMethod(target.id));
       if (deactivated) {
         toast.info(`${target.name} wurde schon benutzt — auf inaktiv gesetzt`);
       } else {
@@ -358,7 +359,7 @@ export function PaymentMethodsCard({ methods }: { methods: PaymentMethodVM[] }) 
                     disabled={pending}
                     onClick={() =>
                       run(async () => {
-                        await setPaymentMethodActive(m.id, !m.active);
+                        unwrap(await setPaymentMethodActive(m.id, !m.active));
                         toast.success(
                           m.active ? "Zahlungsweg deaktiviert" : "Zahlungsweg aktiviert"
                         );
@@ -428,7 +429,7 @@ function MethodDialog({
     e.preventDefault();
     startTransition(async () => {
       try {
-        await savePaymentMethod(method?.id ?? null, { name });
+        unwrap(await savePaymentMethod(method?.id ?? null, { name }));
         toast.success(isEdit ? "Zahlungsweg aktualisiert" : "Zahlungsweg angelegt");
         onClose();
       } catch (err) {

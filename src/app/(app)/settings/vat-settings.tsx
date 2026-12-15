@@ -25,6 +25,7 @@ import { Loader2, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { toastError } from "@/lib/toast";
 import { deleteVatRule, saveVatRule } from "./vat-actions";
+import { unwrap } from "@/lib/action-result";
 
 export interface VatRuleVM {
   id: string;
@@ -48,7 +49,7 @@ export function VatRulesCard({ rules, currentYear }: { rules: VatRuleVM[]; curre
   function handleSave() {
     startTransition(async () => {
       try {
-        await saveVatRule({ fromYear, interval, extension });
+        unwrap(await saveVatRule({ fromYear, interval, extension }));
         toast.success(`Rhythmus ab ${fromYear} gespeichert`);
       } catch (e) {
         toastError(e, "Speichern");
@@ -59,7 +60,7 @@ export function VatRulesCard({ rules, currentYear }: { rules: VatRuleVM[]; curre
   function handleDelete(rule: VatRuleVM) {
     startTransition(async () => {
       try {
-        await deleteVatRule(rule.id);
+        unwrap(await deleteVatRule(rule.id));
         toast.success(`Regel ab ${rule.fromYear} gelöscht`);
       } catch (e) {
         toastError(e, "Löschen");
