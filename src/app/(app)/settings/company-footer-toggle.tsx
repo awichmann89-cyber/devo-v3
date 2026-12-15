@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { saveCompanyFooterToggle } from "./settings-actions";
 import { toastError } from "@/lib/toast";
 import type { CompanyFooterDocument } from "@/lib/company-footer";
+import { unwrap } from "@/lib/action-result";
 
 interface Props {
   document: CompanyFooterDocument;
@@ -26,7 +27,7 @@ export function CompanyFooterToggle({ document, initialEnabled }: Props) {
     setEnabled(next);
     startTransition(async () => {
       try {
-        await saveCompanyFooterToggle(document, next);
+        unwrap(await saveCompanyFooterToggle(document, next));
         toast.success(next ? "Fußzeile eingeschaltet" : "Fußzeile ausgeschaltet");
       } catch (err) {
         setEnabled(!next);

@@ -17,6 +17,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "sonner";
 import { toastError } from "@/lib/toast";
 import { groupItemsByCategory } from "@/lib/category-tree";
+import { unwrap } from "@/lib/action-result";
 
 export interface DeviceVM {
   id: string;
@@ -70,7 +71,7 @@ export function DevicesSection({
     if (!deleting) return;
     startTransition(async () => {
       try {
-        await deleteDevice(deleting.id);
+        unwrap(await deleteDevice(deleting.id));
         toast.success("Gerät gelöscht");
         setDeleting(null);
       } catch (e) {

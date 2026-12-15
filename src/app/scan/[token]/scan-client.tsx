@@ -32,6 +32,7 @@ import {
   type ScanResult,
 } from "../../(app)/projects/[id]/scan-actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { unwrap } from "@/lib/action-result";
 
 type PackItem = {
   kind: "PACK";
@@ -139,7 +140,7 @@ export function ScanClient({
     lastScanRef.current = { code: clean, at: now };
 
     startTransition(async () => {
-      const res: ScanResult = await submitScanWithToken(token, clean);
+      const res: ScanResult = unwrap(await submitScanWithToken(token, clean));
       if (!res.ok) {
         const msg =
           res.reason === "UNKNOWN_CODE"
@@ -287,7 +288,7 @@ export function ScanClient({
   async function handleReset() {
     setConfirmReset(false);
     startTransition(async () => {
-      const r = await resetPackingScansWithToken(token);
+      const r = unwrap(await resetPackingScansWithToken(token));
       if (r.ok) toast.success("Alle Scans zurückgesetzt");
       else toast.error("Konnte nicht zurücksetzen");
     });
@@ -303,7 +304,7 @@ export function ScanClient({
           ? { kind: "LOOSE", deviceId: it.deviceId }
           : { kind: "CABLE", cableId: it.cableId };
     startTransition(async () => {
-      const r = await togglePackedItemWithToken(token, target, delta);
+      const r = unwrap(await togglePackedItemWithToken(token, target, delta));
       if (!r.ok) {
         toast.error(
           delta === 1
@@ -320,7 +321,7 @@ export function ScanClient({
 
   function handleDelete(scanId: string) {
     startTransition(async () => {
-      await deletePackingScanWithToken(token, scanId);
+      unwrap(await deletePackingScanWithToken(token, scanId));
     });
   }
 

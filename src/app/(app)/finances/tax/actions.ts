@@ -108,7 +108,7 @@ const exportSchema = z.object({
 export async function createTaxExport(
   input: unknown
 ) {
-  return guard(async () => {
+  return guard(async (): Promise<{ url: string; fileName: string; counts: TaxExportCounts }> => {
     const session = await requireRole(CAN_WRITE);
     const options = exportSchema.parse(input);
     if (options.end < options.start) throw new UserError("Das Ende liegt vor dem Beginn.");

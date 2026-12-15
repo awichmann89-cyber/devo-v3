@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { CategoryDialog } from "./category-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toastBlocked } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 type CategoryNode = {
   id: string;
@@ -71,7 +72,7 @@ export function CategoriesTree({ categories }: Props) {
     if (!deleting) return;
     startTransition(async () => {
       try {
-        await deleteCategory(deleting.id);
+        unwrap(await deleteCategory(deleting.id));
         toast.success("Kategorie gelöscht");
         setDeleting(null);
       } catch (e) {

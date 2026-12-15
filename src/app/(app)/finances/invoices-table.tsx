@@ -52,6 +52,7 @@ import {
   setInvoicePrepayment,
 } from "./actions";
 import { useListSearch } from "@/lib/use-list-search";
+import { unwrap } from "@/lib/action-result";
 
 export interface InvoiceVM {
   id: string;
@@ -114,7 +115,7 @@ export function InvoicesTable({ rows: invoices }: { rows: InvoiceVM[] }) {
   function handleMarkUnpaid(inv: InvoiceVM) {
     startTransition(async () => {
       try {
-        await setInvoicePaid(inv.id, null);
+        unwrap(await setInvoicePaid(inv.id, null));
         toast.success(`${invoiceKindLabel(inv)} ${inv.number} wieder als unbezahlt markiert`);
       } catch (e) {
         toastError(e, "Ändern");
@@ -125,7 +126,7 @@ export function InvoicesTable({ rows: invoices }: { rows: InvoiceVM[] }) {
   function handleTogglePrepayment(inv: InvoiceVM) {
     startTransition(async () => {
       try {
-        await setInvoicePrepayment(inv.id, !inv.isPrepayment);
+        unwrap(await setInvoicePrepayment(inv.id, !inv.isPrepayment));
         toast.success(
           !inv.isPrepayment
             ? `${inv.number} auf Vorkasse umgestellt`
@@ -140,7 +141,7 @@ export function InvoicesTable({ rows: invoices }: { rows: InvoiceVM[] }) {
   function handleCreateReminder(inv: InvoiceVM) {
     startTransition(async () => {
       try {
-        const created = await createReminderForInvoice(inv.id);
+        const created = unwrap(await createReminderForInvoice(inv.id));
         toast.success(`Mahnung ${created.number} angelegt`);
         // Direkt herunterladen — Browser-Vorschau gibt's beim Wieder-Ansehen
         // über den Download-Button in der Tabelle.
@@ -163,7 +164,7 @@ export function InvoicesTable({ rows: invoices }: { rows: InvoiceVM[] }) {
     const number = deleteDialog.number;
     startTransition(async () => {
       try {
-        await deleteInvoiceFromList(id);
+        unwrap(await deleteInvoiceFromList(id));
         toast.success(`Rechnung ${number} gelöscht`);
         setDeleteDialog(null);
       } catch (e) {
@@ -456,7 +457,7 @@ function MarkPaidDialog({
     const paidAt = new Date(date);
     startTransition(async () => {
       try {
-        await setInvoicePaid(id, paidAt);
+        unwrap(await setInvoicePaid(id, paidAt));
         toast.success(`Rechnung ${number} als bezahlt markiert`);
         onClose();
       } catch (e) {

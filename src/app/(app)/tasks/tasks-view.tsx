@@ -28,6 +28,7 @@ import { projectStatusLabel, projectStatusVariant } from "@/lib/labels";
 import type { MentionCandidate } from "@/lib/note-tasks";
 import { toggleProjectNoteTask } from "../projects/[id]/notes-actions";
 import { useListSearch } from "@/lib/use-list-search";
+import { unwrap } from "@/lib/action-result";
 
 export interface TaskVM {
   /** `noteId:line` — eindeutig, solange die Notiz unverändert ist. */
@@ -170,7 +171,7 @@ export function TasksView({
     setChecked((prev) => ({ ...prev, [task.id]: next }));
     startTransition(async () => {
       try {
-        await toggleProjectNoteTask(task.noteId, task.line, next);
+        unwrap(await toggleProjectNoteTask(task.noteId, task.line, next));
         if (next) toast.success("Aufgabe erledigt");
       } catch (err) {
         setChecked((prev) => {

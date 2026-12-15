@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { saveReminderNumberSettings } from "./settings-actions";
 import { buildReminderNumber } from "@/lib/settings";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 interface Props {
   initialPrefix: string;
@@ -45,7 +46,7 @@ export function ReminderNumberForm({
     e.preventDefault();
     startTransition(async () => {
       try {
-        await saveReminderNumberSettings(prefix, padding, nextSeq);
+        unwrap(await saveReminderNumberSettings(prefix, padding, nextSeq));
         toast.success("Mahnungsnummer-Einstellungen gespeichert");
       } catch (err) {
         toastError(err, "Speichern");

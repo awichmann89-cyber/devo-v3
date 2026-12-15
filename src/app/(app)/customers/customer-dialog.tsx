@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import type { Customer } from "@prisma/client";
 import { splitAddress, joinAddress } from "@/lib/utils";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 interface Props {
   customer?: Customer;
@@ -90,10 +91,10 @@ export function CustomerDialog({
           notes: form.notes,
         };
         if (customer) {
-          await updateCustomer(customer.id, payload);
+          unwrap(await updateCustomer(customer.id, payload));
           toast.success("Kunde aktualisiert");
         } else {
-          const created = await createCustomer(payload);
+          const created = unwrap(await createCustomer(payload));
           toast.success("Kunde angelegt");
           onCreated?.(created);
         }

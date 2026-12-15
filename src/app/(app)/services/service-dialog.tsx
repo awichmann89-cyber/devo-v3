@@ -32,6 +32,7 @@ import {
 } from "../vehicles/vehicle-dialog";
 import { createServiceItem, updateServiceItem } from "./actions";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 export interface ServiceItemVM {
   id: string;
@@ -122,10 +123,10 @@ export function ServiceItemDialog({
     startTransition(async () => {
       try {
         if (item) {
-          await updateServiceItem(item.id, payload);
+          unwrap(await updateServiceItem(item.id, payload));
           toast.success("Position aktualisiert");
         } else {
-          const created = await createServiceItem(payload);
+          const created = unwrap(await createServiceItem(payload));
           toast.success("Position angelegt");
           onCreated?.(created);
         }

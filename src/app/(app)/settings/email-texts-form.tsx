@@ -14,6 +14,7 @@ import {
   saveInvoiceEmailTexts,
 } from "./settings-actions";
 import { toastError } from "@/lib/toast";
+import { unwrap, type ActionResult } from "@/lib/action-result";
 
 const PLACEHOLDER_HINT =
   'Platzhalter: {{kunde}}, {{nummer}}, {{projekt}} — werden beim Öffnen des "Per E-Mail senden"-Dialogs ersetzt.';
@@ -22,7 +23,7 @@ type Kind = "quote" | "orderConfirmation" | "invoice";
 
 const CONFIG: Record<
   Kind,
-  { save: (subject: string, body: string) => Promise<void>; subjectPlaceholder: string }
+  { save: (subject: string, body: string) => Promise<ActionResult<void>>; subjectPlaceholder: string }
 > = {
   quote: {
     save: saveQuoteEmailTexts,
@@ -55,7 +56,7 @@ export function EmailTextsForm({ kind, initialSubject, initialBody }: Props) {
     e.preventDefault();
     startTransition(async () => {
       try {
-        await save(subject, body);
+        unwrap(await save(subject, body));
         toast.success("E-Mail-Text gespeichert");
       } catch (err) {
         toastError(err, "Speichern");

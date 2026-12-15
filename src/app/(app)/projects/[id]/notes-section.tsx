@@ -40,6 +40,7 @@ import {
 } from "./notes-actions";
 import { toastError } from "@/lib/toast";
 import { put } from "@vercel/blob/client";
+import { unwrap } from "@/lib/action-result";
 
 export interface NoteVM {
   id: string;
@@ -80,7 +81,7 @@ export function NotesSection({
     const id = confirmDelete.id;
     startTransition(async () => {
       try {
-        await deleteProjectNote(id);
+        unwrap(await deleteProjectNote(id));
         toast.success("Notiz gelöscht");
         setConfirmDelete(null);
       } catch (err) {
@@ -227,7 +228,7 @@ function NoteItem({
     setOptimistic(next);
     startTransition(async () => {
       try {
-        await toggleProjectNoteTask(note.id, line, checked);
+        unwrap(await toggleProjectNoteTask(note.id, line, checked));
       } catch (err) {
         setOptimistic(null);
         toastError(err, "Speichern");
@@ -300,11 +301,11 @@ function NoteDialog({
   // Bilder gehen direkt vom Browser in den Blob-Store (wie Projekt-Dateien);
   // in der Notiz steht danach nur ihre Adresse.
   async function uploadImage(file: File): Promise<string> {
-    const { clientToken, pathname } = await createNoteImageUploadToken(projectId, {
+    const { clientToken, pathname } = unwrap(await createNoteImageUploadToken(projectId, {
       name: file.name,
       size: file.size,
       contentType: file.type,
-    });
+    }));
     const blob = await put(pathname, file, {
       access: "public",
       token: clientToken,
@@ -363,10 +364,10 @@ function NoteDialog({
     startTransition(async () => {
       try {
         if (note) {
-          await updateProjectNote(note.id, { title: t, content });
+          unwrap(await updateProjectNote(note.id, { title: t, content }));
           toast.success("Notiz aktualisiert");
         } else {
-          await createProjectNote(projectId, { title: t, content });
+          unwrap(await createProjectNote(projectId, { title: t, content }));
           toast.success("Notiz angelegt");
         }
         onOpenChange(false);

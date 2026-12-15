@@ -34,6 +34,7 @@ import { toastError } from "@/lib/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { deleteQuoteFromList } from "./actions";
 import { useListSearch } from "@/lib/use-list-search";
+import { unwrap } from "@/lib/action-result";
 
 export interface QuoteVM {
   id: string;
@@ -87,7 +88,7 @@ export function QuotesTable({ rows: quotes }: { rows: QuoteVM[] }) {
     const id = deleteDialog.id;
     startTransition(async () => {
       try {
-        await deleteQuoteFromList(id);
+        unwrap(await deleteQuoteFromList(id));
         toast.success("Angebot gelöscht");
         setDeleteDialog(null);
       } catch (e) {

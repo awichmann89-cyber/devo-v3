@@ -17,6 +17,7 @@ import { updateCableUnit } from "../../cables-actions";
 import { InspectionResult } from "@prisma/client";
 import { useTransitionSaveStatus } from "@/lib/use-auto-save";
 import { AutoSaveIndicator } from "@/components/ui/auto-save-indicator";
+import { unwrap } from "@/lib/action-result";
 
 export interface CableUnitVM {
   id: string;
@@ -77,7 +78,7 @@ function UnitRow({ unit, index }: { unit: CableUnitVM; index: number }) {
     };
     startTransition(async () => {
       try {
-        await updateCableUnit(unit.id, payload);
+        unwrap(await updateCableUnit(unit.id, payload));
       } catch (e) {
         toastError(e, "Speichern");
       }

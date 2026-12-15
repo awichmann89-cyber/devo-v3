@@ -8,6 +8,7 @@ import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { saveDayFactorMap } from "./settings-actions";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 export function DayFactorForm({ initial }: { initial: Record<number, number> }) {
   const [values, setValues] = useState<Record<number, string>>(() => {
@@ -32,7 +33,7 @@ export function DayFactorForm({ initial }: { initial: Record<number, number> }) 
     }
     startTransition(async () => {
       try {
-        await saveDayFactorMap(parsed);
+        unwrap(await saveDayFactorMap(parsed));
         toast.success("Faktoren gespeichert");
       } catch (err) {
         toastError(err, "Speichern");

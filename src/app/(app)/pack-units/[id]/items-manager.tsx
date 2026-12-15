@@ -40,6 +40,7 @@ import { HorizontalSplit } from "@/components/ui/horizontal-split";
 import { QtyStepper } from "@/components/project/group-table";
 import type { Cable, Category, Device } from "@prisma/client";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 type DeviceVM = Device & { category: Category | null };
 type CableVM = Cable & { category: Category | null };
@@ -141,17 +142,17 @@ export function ItemsManager({
   }
 
   const handleAddDevice = (deviceId: string) =>
-    run(() => addItemToPackUnit(packUnitId, { deviceId, quantity: 1 }), "Anlegen", "Gerät hinzugefügt");
+    run(() => addItemToPackUnit(packUnitId, { deviceId, quantity: 1 }).then(unwrap), "Anlegen", "Gerät hinzugefügt");
   const handleDeviceQty = (itemId: string, v: number) =>
-    v >= 1 && run(() => updateItemQuantity(itemId, v), "Speichern");
+    v >= 1 && run(() => updateItemQuantity(itemId, v).then(unwrap), "Speichern");
   const handleRemoveDevice = (itemId: string) =>
-    run(() => removeItemFromPackUnit(itemId), "Löschen", "Gerät entfernt");
+    run(() => removeItemFromPackUnit(itemId).then(unwrap), "Löschen", "Gerät entfernt");
   const handleAddCable = (cableId: string) =>
-    run(() => addCableToPackUnit(packUnitId, { cableId, quantity: 1 }), "Anlegen", "Kabel hinzugefügt");
+    run(() => addCableToPackUnit(packUnitId, { cableId, quantity: 1 }).then(unwrap), "Anlegen", "Kabel hinzugefügt");
   const handleCableQty = (itemId: string, v: number) =>
-    v >= 1 && run(() => updateCableItemQuantity(itemId, v), "Speichern");
+    v >= 1 && run(() => updateCableItemQuantity(itemId, v).then(unwrap), "Speichern");
   const handleRemoveCable = (itemId: string) =>
-    run(() => removeCableFromPackUnit(itemId), "Löschen", "Kabel entfernt");
+    run(() => removeCableFromPackUnit(itemId).then(unwrap), "Löschen", "Kabel entfernt");
 
   const isOverDevice = (deviceId: string) => {
     const a = allocationByDeviceId[deviceId];

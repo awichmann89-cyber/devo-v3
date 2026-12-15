@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import { Role } from "@prisma/client";
 import { roleLabel } from "@/lib/labels";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 interface UserVM {
   id: string;
@@ -59,10 +60,10 @@ export function UserDialog({ user, open: controlledOpen, onOpenChange }: Props) 
     startTransition(async () => {
       try {
         if (user) {
-          await updateUser(user.id, form);
+          unwrap(await updateUser(user.id, form));
           toast.success("Benutzer aktualisiert");
         } else {
-          await createUser(form);
+          unwrap(await createUser(form));
           toast.success("Benutzer angelegt");
         }
         setOpen(false);

@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import type { Category, Location, PackUnit } from "@prisma/client";
 import { flattenCategoryTree } from "@/lib/category-tree";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 interface Props {
   packUnit?: PackUnit;
@@ -59,10 +60,10 @@ export function PackUnitForm({ packUnit, locations, categories, onCancel, onSave
           locationId: form.locationId || null,
         };
         if (packUnit) {
-          await updatePackUnit(packUnit.id, payload);
+          unwrap(await updatePackUnit(packUnit.id, payload));
           toast.success("Packeinheit aktualisiert");
         } else {
-          await createPackUnit(payload);
+          unwrap(await createPackUnit(payload));
           toast.success("Packeinheit angelegt");
         }
         router.refresh();

@@ -28,6 +28,7 @@ import {
 } from "@/lib/project-files";
 import { cn, formatDate } from "@/lib/utils";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 const MAX_MB = Math.round(MAX_UPLOAD_BYTES / 1024 / 1024);
 
@@ -76,11 +77,11 @@ export function FilesSection({ projectId, files, canWrite }: Props) {
     let orphanUrl: string | null = null;
     try {
       const { clientToken, pathname, contentType } =
-        await createProjectFileUploadToken(projectId, {
+        unwrap(await createProjectFileUploadToken(projectId, {
           name: file.name,
           size: file.size,
           contentType: file.type,
-        });
+        }));
 
       // Direkt in den Blob-Store, nicht über eine Server-Action: Vercel
       // begrenzt den Body einer Function hart auf 4,5 MB.
@@ -94,17 +95,17 @@ export function FilesSection({ projectId, files, canWrite }: Props) {
       });
       orphanUrl = blob.url;
 
-      await registerProjectFile(projectId, {
+      unwrap(await registerProjectFile(projectId, {
         url: blob.url,
         pathname: blob.pathname,
         name: file.name,
-      });
+      }));
       orphanUrl = null;
       toast.success("Datei hochgeladen", { description: file.name });
     } catch (e) {
       if (orphanUrl) {
         try {
-          await discardOrphanedUpload(orphanUrl);
+          unwrap(await discardOrphanedUpload(orphanUrl));
         } catch {
           // Aufräumen ist best effort — der eigentliche Fehler zählt.
         }
@@ -135,7 +136,7 @@ export function FilesSection({ projectId, files, canWrite }: Props) {
     const name = deleteTarget.name;
     startTransition(async () => {
       try {
-        await deleteProjectFile(id);
+        unwrap(await deleteProjectFile(id));
         toast.success("Datei gelöscht", { description: name });
         setDeleteTarget(null);
       } catch (e) {

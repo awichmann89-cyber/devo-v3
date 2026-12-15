@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { toastBlocked } from "@/lib/toast";
 import type { Customer } from "@prisma/client";
 import { useListSearch } from "@/lib/use-list-search";
+import { unwrap } from "@/lib/action-result";
 
 type Row = Customer & { _count: { projects: number } };
 
@@ -41,7 +42,7 @@ export function CustomersTable({ customers }: { customers: Row[] }) {
     if (!deleting) return;
     startTransition(async () => {
       try {
-        await deleteCustomer(deleting.id);
+        unwrap(await deleteCustomer(deleting.id));
         toast.success("Kunde gelöscht");
         setDeleting(null);
       } catch (e) {

@@ -37,6 +37,6 @@ export async function guard<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
 
 /** Browser: gibt die Daten zurück oder wirft die fachliche Meldung. */
 export function unwrap<T>(result: ActionResult<T>): T {
-  if (!result.ok) throw new Error(result.error);
+  if (!result.ok) throw new UserError(result.error);
   return result.data;
 }

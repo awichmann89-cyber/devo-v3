@@ -29,6 +29,7 @@ import { EmploymentType } from "@prisma/client";
 import { employmentTypeLabel } from "@/lib/labels";
 import { createPerson, updatePerson } from "./actions";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 export interface PersonVM {
   id: string;
@@ -112,10 +113,10 @@ export function PersonDialog({ open, onOpenChange, person, users }: Props) {
     startTransition(async () => {
       try {
         if (person) {
-          await updatePerson(person.id, payload);
+          unwrap(await updatePerson(person.id, payload));
           toast.success("Person aktualisiert");
         } else {
-          await createPerson(payload);
+          unwrap(await createPerson(payload));
           toast.success("Person angelegt");
         }
         onOpenChange(false);

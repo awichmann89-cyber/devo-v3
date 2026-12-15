@@ -18,149 +18,156 @@ import {
   recomputeOrderConfirmationNextSequence,
   recomputeReminderNextSequence,
 } from "@/lib/settings";
+import { UserError, guard } from "@/lib/action-result";
 
 export async function createProject(input: unknown) {
-  const session = await requireRole(CAN_WRITE);
-  const data = projectSchema.parse(input);
-  const { billingPeriods, planningStart, planningEnd, ...rest } = data;
-  // Verkaufsprojekte haben keine Zeiträume: Planungszeitraum = Erstellungs-
-  // zeitpunkt (so sortiert die Projektliste sie nach Erstellungsdatum ein),
-  // keine Berechnungszeiträume.
-  const isSale = rest.kind === "VERKAUF";
-  const now = new Date();
+  return guard(async () => {
+    const session = await requireRole(CAN_WRITE);
+    const data = projectSchema.parse(input);
+    const { billingPeriods, planningStart, planningEnd, ...rest } = data;
+    // Verkaufsprojekte haben keine Zeiträume: Planungszeitraum = Erstellungs-
+    // zeitpunkt (so sortiert die Projektliste sie nach Erstellungsdatum ein),
+    // keine Berechnungszeiträume.
+    const isSale = rest.kind === "VERKAUF";
+    const now = new Date();
 
-  // Defensive: User aus dem Session-Token kann veraltet sein.
-  const userExists = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { id: true },
-  });
+    // Defensive: User aus dem Session-Token kann veraltet sein.
+    const userExists = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { id: true },
+    });
 
-  const created = await prisma.project.create({
-    data: {
-      ...rest,
-      planningStart: isSale ? now : planningStart!,
-      planningEnd: isSale ? now : planningEnd!,
-      customerId: rest.customerId || null,
-      customerNameLine: (rest.customerId && rest.customerNameLine?.trim()) || null,
-      maintainerId: rest.maintainerId || null,
-      description: rest.description || null,
-      notes: rest.notes || null,
-      createdById: userExists ? session.user.id : null,
-      billingPeriods: {
-        create: (isSale ? [] : billingPeriods).map((p) => ({
-          start: p.start,
-          end: p.end,
-          notes: p.notes || null,
-        })),
+    const created = await prisma.project.create({
+      data: {
+        ...rest,
+        planningStart: isSale ? now : planningStart!,
+        planningEnd: isSale ? now : planningEnd!,
+        customerId: rest.customerId || null,
+        customerNameLine: (rest.customerId && rest.customerNameLine?.trim()) || null,
+        maintainerId: rest.maintainerId || null,
+        description: rest.description || null,
+        notes: rest.notes || null,
+        createdById: userExists ? session.user.id : null,
+        billingPeriods: {
+          create: (isSale ? [] : billingPeriods).map((p) => ({
+            start: p.start,
+            end: p.end,
+            notes: p.notes || null,
+          })),
+        },
       },
-    },
-    select: { id: true },
+      select: { id: true },
+    });
+    revalidatePath("/projects");
+    redirect(`/projects/${created.id}`);
   });
-  revalidatePath("/projects");
-  redirect(`/projects/${created.id}`);
 }
 
 export async function updateProject(id: string, input: unknown) {
-  await requireRole(CAN_WRITE);
-  // Nur Kern-Felder hier — Zeiträume werden im eigenen Tab über
-  // `updateProjectPeriods` gepflegt. Frontend darf weitere Felder mitsenden,
-  // die werden vom Schema-Parse verworfen.
-  const data = projectUpdateCoreSchema.parse(input);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    // Nur Kern-Felder hier — Zeiträume werden im eigenen Tab über
+    // `updateProjectPeriods` gepflegt. Frontend darf weitere Felder mitsenden,
+    // die werden vom Schema-Parse verworfen.
+    const data = projectUpdateCoreSchema.parse(input);
 
-  // Beim erstmaligen Übergang auf CONFIRMED `confirmedAt` setzen, damit die
-  // Reservierungslogik weiß, welches Projekt bei Material-Konflikten Vorrang hat.
-  const existing = await prisma.project.findUnique({
-    where: { id },
-    select: { confirmedAt: true, kind: true, createdAt: true },
+    // Beim erstmaligen Übergang auf CONFIRMED `confirmedAt` setzen, damit die
+    // Reservierungslogik weiß, welches Projekt bei Material-Konflikten Vorrang hat.
+    const existing = await prisma.project.findUnique({
+      where: { id },
+      select: { confirmedAt: true, kind: true, createdAt: true },
+    });
+
+    // Kategorie-Wechsel von/zu Verkauf: Verkaufsprojekte haben keine Zeiträume.
+    // → Verkauf: Planungszeitraum auf das Erstellungsdatum, Berechnungszeiträume
+    //   weg (Gruppen/Einsätze verlieren nur die Verknüpfung, onDelete SetNull).
+    // ← Verkauf: heutiger Tag als Startwert für Planungs- und Berechnungszeitraum,
+    //   anpassbar im Tab „Zeiträume".
+    const toSale = data.kind === "VERKAUF" && existing && existing.kind !== "VERKAUF";
+    const fromSale = data.kind !== "VERKAUF" && existing?.kind === "VERKAUF";
+    if (toSale) {
+      await prisma.$transaction([
+        prisma.billingPeriod.deleteMany({ where: { projectId: id } }),
+        prisma.project.update({
+          where: { id },
+          data: { planningStart: existing.createdAt, planningEnd: existing.createdAt },
+        }),
+      ]);
+    } else if (fromSale) {
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(start);
+      end.setHours(23, 59, 0, 0);
+      await prisma.$transaction([
+        prisma.billingPeriod.deleteMany({ where: { projectId: id } }),
+        prisma.billingPeriod.create({ data: { projectId: id, start, end } }),
+        prisma.project.update({
+          where: { id },
+          data: { planningStart: start, planningEnd: end },
+        }),
+      ]);
+    }
+
+    await prisma.project.update({
+      where: { id },
+      data: {
+        name: data.name,
+        customerId: data.customerId || null,
+        // Ohne Kunde gibt es keine zweite Namenszeile.
+        customerNameLine: (data.customerId && data.customerNameLine?.trim()) || null,
+        maintainerId: data.maintainerId || null,
+        description: data.description || null,
+        status: data.status,
+        kind: data.kind,
+        discountPercent: data.discountPercent,
+        notes: data.notes || null,
+        confirmedAt:
+          data.status === "CONFIRMED" && !existing?.confirmedAt
+            ? new Date()
+            : undefined,
+      },
+      select: { id: true },
+    });
+    revalidatePath("/projects");
+    revalidatePath(`/projects/${id}`);
   });
-
-  // Kategorie-Wechsel von/zu Verkauf: Verkaufsprojekte haben keine Zeiträume.
-  // → Verkauf: Planungszeitraum auf das Erstellungsdatum, Berechnungszeiträume
-  //   weg (Gruppen/Einsätze verlieren nur die Verknüpfung, onDelete SetNull).
-  // ← Verkauf: heutiger Tag als Startwert für Planungs- und Berechnungszeitraum,
-  //   anpassbar im Tab „Zeiträume".
-  const toSale = data.kind === "VERKAUF" && existing && existing.kind !== "VERKAUF";
-  const fromSale = data.kind !== "VERKAUF" && existing?.kind === "VERKAUF";
-  if (toSale) {
-    await prisma.$transaction([
-      prisma.billingPeriod.deleteMany({ where: { projectId: id } }),
-      prisma.project.update({
-        where: { id },
-        data: { planningStart: existing.createdAt, planningEnd: existing.createdAt },
-      }),
-    ]);
-  } else if (fromSale) {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(start);
-    end.setHours(23, 59, 0, 0);
-    await prisma.$transaction([
-      prisma.billingPeriod.deleteMany({ where: { projectId: id } }),
-      prisma.billingPeriod.create({ data: { projectId: id, start, end } }),
-      prisma.project.update({
-        where: { id },
-        data: { planningStart: start, planningEnd: end },
-      }),
-    ]);
-  }
-
-  await prisma.project.update({
-    where: { id },
-    data: {
-      name: data.name,
-      customerId: data.customerId || null,
-      // Ohne Kunde gibt es keine zweite Namenszeile.
-      customerNameLine: (data.customerId && data.customerNameLine?.trim()) || null,
-      maintainerId: data.maintainerId || null,
-      description: data.description || null,
-      status: data.status,
-      kind: data.kind,
-      discountPercent: data.discountPercent,
-      notes: data.notes || null,
-      confirmedAt:
-        data.status === "CONFIRMED" && !existing?.confirmedAt
-          ? new Date()
-          : undefined,
-    },
-    select: { id: true },
-  });
-  revalidatePath("/projects");
-  revalidatePath(`/projects/${id}`);
 }
 
 export async function deleteProject(id: string) {
-  await requireRole(CAN_WRITE);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
 
-  // Quote + Invoice + TimeEntry hängen mit onDelete: Restrict am Projekt —
-  // die DB verhindert also ein stilles Kaskadieren der Finanz-Dokumente und
-  // Lohn-Belege. Beim bewussten Löschen des Projekts (Confirm-Dialog warnt
-  // explizit) räumen wir sie daher in derselben Transaktion mit ab. Mahnungen
-  // hängen per Cascade an ihrer Rechnung bzw. tragen selbst die projectId;
-  // PersonAssignments kaskadieren über die projectId automatisch.
-  const [deletedOrderConfirmations, deletedQuotes, deletedInvoices] = await prisma.$transaction([
-    // Vor den Angeboten, da Auftragsbestätigungen darauf verweisen können.
-    prisma.orderConfirmation.deleteMany({ where: { projectId: id } }),
-    prisma.quote.deleteMany({ where: { projectId: id } }),
-    prisma.invoice.deleteMany({ where: { projectId: id } }),
-    prisma.timeEntry.deleteMany({ where: { projectId: id } }),
-    prisma.project.delete({ where: { id } }),
-  ]);
+    // Quote + Invoice + TimeEntry hängen mit onDelete: Restrict am Projekt —
+    // die DB verhindert also ein stilles Kaskadieren der Finanz-Dokumente und
+    // Lohn-Belege. Beim bewussten Löschen des Projekts (Confirm-Dialog warnt
+    // explizit) räumen wir sie daher in derselben Transaktion mit ab. Mahnungen
+    // hängen per Cascade an ihrer Rechnung bzw. tragen selbst die projectId;
+    // PersonAssignments kaskadieren über die projectId automatisch.
+    const [deletedOrderConfirmations, deletedQuotes, deletedInvoices] = await prisma.$transaction([
+      // Vor den Angeboten, da Auftragsbestätigungen darauf verweisen können.
+      prisma.orderConfirmation.deleteMany({ where: { projectId: id } }),
+      prisma.quote.deleteMany({ where: { projectId: id } }),
+      prisma.invoice.deleteMany({ where: { projectId: id } }),
+      prisma.timeEntry.deleteMany({ where: { projectId: id } }),
+      prisma.project.delete({ where: { id } }),
+    ]);
 
-  // Nummernkreise freigeben, falls ein gelöschtes Dokument die höchste
-  // Nummer trug — analog zu deleteQuote/deleteInvoice.
-  if (deletedQuotes.count > 0) await recomputeQuoteNextSequence();
-  if (deletedOrderConfirmations.count > 0) await recomputeOrderConfirmationNextSequence();
-  if (deletedInvoices.count > 0) {
-    await recomputeInvoiceNextSequence();
-    await recomputeReminderNextSequence();
-  }
+    // Nummernkreise freigeben, falls ein gelöschtes Dokument die höchste
+    // Nummer trug — analog zu deleteQuote/deleteInvoice.
+    if (deletedQuotes.count > 0) await recomputeQuoteNextSequence();
+    if (deletedOrderConfirmations.count > 0) await recomputeOrderConfirmationNextSequence();
+    if (deletedInvoices.count > 0) {
+      await recomputeInvoiceNextSequence();
+      await recomputeReminderNextSequence();
+    }
 
-  revalidatePath("/projects");
-  revalidatePath("/finances/quotes");
-  revalidatePath("/finances/invoices");
-  revalidatePath("/finances/forecast");
-  revalidatePath("/settings");
-  redirect("/projects");
+    revalidatePath("/projects");
+    revalidatePath("/finances/quotes");
+    revalidatePath("/finances/invoices");
+    revalidatePath("/finances/forecast");
+    revalidatePath("/settings");
+    redirect("/projects");
+  });
 }
 
 /**
@@ -176,82 +183,84 @@ export async function addAssignment(
     /** Neu mitkommende Packeinheit bestätigt (siehe findPackPrompt). */
     acceptPacks?: boolean;
   } = {}
-): Promise<{
-  ok: boolean;
-  conflicts?: { projectName: string; planningStart: Date; planningEnd: Date }[];
-  packPrompt?: PackPrompt;
-}> {
-  await requireRole(CAN_WRITE);
-  const data = assignmentSchema.parse(input);
-  const force = opts.force ?? false;
+) {
+  return guard(async (): Promise<{
+    ok: boolean;
+    conflicts?: { projectName: string; planningStart: Date; planningEnd: Date }[];
+    packPrompt?: PackPrompt;
+  }> => {
+    await requireRole(CAN_WRITE);
+    const data = assignmentSchema.parse(input);
+    const force = opts.force ?? false;
 
-  const project = await prisma.project.findUnique({ where: { id: projectId } });
-  if (!project) throw new Error("Projekt nicht gefunden");
+    const project = await prisma.project.findUnique({ where: { id: projectId } });
+    if (!project) throw new UserError("Projekt nicht gefunden");
 
-  // Zuerst die Packeinheit klären — reduziert der Buchende auf den losen
-  // Bestand, erledigt sich eine Überbuchung womöglich gleich mit.
-  if (!opts.acceptPacks) {
-    const packPrompt = await findPackPrompt(projectId, {
-      kind: "add",
-      deviceId: data.deviceId,
-      quantity: data.quantity,
-    });
-    if (packPrompt) return { ok: false, packPrompt };
-  }
-
-  // Verkaufsprojekte blockieren kein Material — also auch keine Konfliktprüfung.
-  if (!force && project.kind !== "VERKAUF") {
-    const conflicts = await findConflicts(
-      [data.deviceId],
-      project.planningStart,
-      project.planningEnd,
-      projectId
-    );
-    // Nur warnen, wenn der Bestand tatsächlich überschritten wird — eine
-    // parallele Buchung in einem anderen Projekt allein ist kein Problem.
-    if (conflicts.length > 0) {
-      const stock = conflicts[0].device.stockQuantity;
-      const otherDemand = conflicts.reduce((sum, c) => sum + c.quantity, 0);
-      const ownExisting = await prisma.projectAssignment.aggregate({
-        where: { projectId, deviceId: data.deviceId },
-        _sum: { quantity: true },
+    // Zuerst die Packeinheit klären — reduziert der Buchende auf den losen
+    // Bestand, erledigt sich eine Überbuchung womöglich gleich mit.
+    if (!opts.acceptPacks) {
+      const packPrompt = await findPackPrompt(projectId, {
+        kind: "add",
+        deviceId: data.deviceId,
+        quantity: data.quantity,
       });
-      const totalDemand =
-        otherDemand + (ownExisting._sum.quantity ?? 0) + data.quantity;
-      if (totalDemand > stock) {
-        return {
-          ok: false,
-          conflicts: conflicts.map((c) => ({
-            projectName: c.project.name,
-            planningStart: c.project.planningStart,
-            planningEnd: c.project.planningEnd,
-          })),
-        };
+      if (packPrompt) return { ok: false, packPrompt };
+    }
+
+    // Verkaufsprojekte blockieren kein Material — also auch keine Konfliktprüfung.
+    if (!force && project.kind !== "VERKAUF") {
+      const conflicts = await findConflicts(
+        [data.deviceId],
+        project.planningStart,
+        project.planningEnd,
+        projectId
+      );
+      // Nur warnen, wenn der Bestand tatsächlich überschritten wird — eine
+      // parallele Buchung in einem anderen Projekt allein ist kein Problem.
+      if (conflicts.length > 0) {
+        const stock = conflicts[0].device.stockQuantity;
+        const otherDemand = conflicts.reduce((sum, c) => sum + c.quantity, 0);
+        const ownExisting = await prisma.projectAssignment.aggregate({
+          where: { projectId, deviceId: data.deviceId },
+          _sum: { quantity: true },
+        });
+        const totalDemand =
+          otherDemand + (ownExisting._sum.quantity ?? 0) + data.quantity;
+        if (totalDemand > stock) {
+          return {
+            ok: false,
+            conflicts: conflicts.map((c) => ({
+              projectName: c.project.name,
+              planningStart: c.project.planningStart,
+              planningEnd: c.project.planningEnd,
+            })),
+          };
+        }
       }
     }
-  }
 
-  // Immer eine neue Buchung anlegen — dasselbe Gerät darf bewusst mehrfach
-  // im Projekt vorkommen (z.B. einmal pro Gruppe). Anzahl-Änderungen laufen
-  // über updateAssignmentQuantity / Drag&Drop in der UI.
-  //
-  // sortOrder wird auf max(gruppe) + 1 gesetzt, damit ein neu gebuchtes
-  // Gerät zuverlässig am Ende der Gruppe erscheint (und nicht oben wie
-  // mit dem Default 0).
-  const sortOrder = await nextSortOrderForGroup(projectId, data.groupId);
-  await prisma.projectAssignment.create({
-    data: {
-      projectId,
-      deviceId: data.deviceId,
-      groupId: data.groupId,
-      quantity: data.quantity,
-      notes: data.notes || null,
-      sortOrder,
-    },
+    // Immer eine neue Buchung anlegen — dasselbe Gerät darf bewusst mehrfach
+    // im Projekt vorkommen (z.B. einmal pro Gruppe). Anzahl-Änderungen laufen
+    // über updateAssignmentQuantity / Drag&Drop in der UI.
+    //
+    // sortOrder wird auf max(gruppe) + 1 gesetzt, damit ein neu gebuchtes
+    // Gerät zuverlässig am Ende der Gruppe erscheint (und nicht oben wie
+    // mit dem Default 0).
+    const sortOrder = await nextSortOrderForGroup(projectId, data.groupId);
+    await prisma.projectAssignment.create({
+      data: {
+        projectId,
+        deviceId: data.deviceId,
+        groupId: data.groupId,
+        quantity: data.quantity,
+        notes: data.notes || null,
+        sortOrder,
+      },
+    });
+
+    revalidatePath(`/projects/${projectId}`);
+    return { ok: true };
   });
-
-  revalidatePath(`/projects/${projectId}`);
-  return { ok: true };
 }
 
 export async function updateAssignmentQuantity(
@@ -260,29 +269,33 @@ export async function updateAssignmentQuantity(
   quantity: number,
   /** Neu mitkommende Packeinheit bestätigt (siehe findPackPrompt). */
   acceptPacks = false
-): Promise<{ ok: boolean; packPrompt?: PackPrompt }> {
-  await requireRole(CAN_WRITE);
-  if (quantity < 1) throw new Error("Anzahl muss mindestens 1 sein");
-  if (!acceptPacks) {
-    const packPrompt = await findPackPrompt(projectId, {
-      kind: "update",
-      assignmentId,
-      quantity,
+) {
+  return guard(async (): Promise<{ ok: boolean; packPrompt?: PackPrompt }> => {
+    await requireRole(CAN_WRITE);
+    if (quantity < 1) throw new UserError("Anzahl muss mindestens 1 sein");
+    if (!acceptPacks) {
+      const packPrompt = await findPackPrompt(projectId, {
+        kind: "update",
+        assignmentId,
+        quantity,
+      });
+      if (packPrompt) return { ok: false, packPrompt };
+    }
+    await prisma.projectAssignment.update({
+      where: { id: assignmentId },
+      data: { quantity },
     });
-    if (packPrompt) return { ok: false, packPrompt };
-  }
-  await prisma.projectAssignment.update({
-    where: { id: assignmentId },
-    data: { quantity },
+    revalidatePath(`/projects/${projectId}`);
+    return { ok: true };
   });
-  revalidatePath(`/projects/${projectId}`);
-  return { ok: true };
 }
 
 export async function removeAssignment(projectId: string, assignmentId: string) {
-  await requireRole(CAN_WRITE);
-  await prisma.projectAssignment.delete({ where: { id: assignmentId } });
-  revalidatePath(`/projects/${projectId}`);
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    await prisma.projectAssignment.delete({ where: { id: assignmentId } });
+    revalidatePath(`/projects/${projectId}`);
+  });
 }
 
 export async function moveAssignmentToGroup(
@@ -290,11 +303,13 @@ export async function moveAssignmentToGroup(
   assignmentId: string,
   groupId: string
 ) {
-  await requireRole(CAN_WRITE);
-  await prisma.projectAssignment.update({
-    where: { id: assignmentId },
-    data: { groupId },
-    select: { id: true },
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    await prisma.projectAssignment.update({
+      where: { id: assignmentId },
+      data: { groupId },
+      select: { id: true },
+    });
+    revalidatePath(`/projects/${projectId}`);
   });
-  revalidatePath(`/projects/${projectId}`);
 }

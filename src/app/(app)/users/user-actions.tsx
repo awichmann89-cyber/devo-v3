@@ -9,6 +9,7 @@ import { toastError } from "@/lib/toast";
 import { UserDialog } from "./user-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { Role } from "@prisma/client";
+import { unwrap } from "@/lib/action-result";
 
 interface UserVM {
   id: string;
@@ -25,7 +26,7 @@ export function UserActions({ user }: { user: UserVM }) {
   function onConfirmDelete() {
     startTransition(async () => {
       try {
-        await deleteUser(user.id);
+        unwrap(await deleteUser(user.id));
         toast.success("Benutzer gelöscht");
         setConfirmOpen(false);
       } catch (e) {

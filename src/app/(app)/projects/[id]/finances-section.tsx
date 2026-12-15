@@ -81,6 +81,7 @@ import {
   effectiveProjectDiscountPercent,
   formatDiscountPercent,
 } from "@/lib/fixed-price";
+import { unwrap } from "@/lib/action-result";
 
 export interface FinancesGroupVM {
   id: string;
@@ -337,7 +338,7 @@ export function FinancesSection({
     if (!isFinite(v) || v < 0 || v > 100 || v === current) return;
     startTransition(async () => {
       try {
-        await updateGroupDiscount(groupId, v);
+        unwrap(await updateGroupDiscount(groupId, v));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -353,7 +354,7 @@ export function FinancesSection({
     if (!isFinite(v) || v < 0 || v > 100 || v === current) return;
     startTransition(async () => {
       try {
-        await updateBereichDiscount(projectId, kind, v);
+        unwrap(await updateBereichDiscount(projectId, kind, v));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -365,7 +366,7 @@ export function FinancesSection({
     if (!isFinite(v) || v < 0 || v > 100 || v === projectDiscountPercent) return;
     startTransition(async () => {
       try {
-        await updateProjectDiscount(projectId, v);
+        unwrap(await updateProjectDiscount(projectId, v));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -375,7 +376,7 @@ export function FinancesSection({
   function handleToggleFixed(fixed: boolean) {
     startTransition(async () => {
       try {
-        await setProjectFixedTotal(projectId, fixed);
+        unwrap(await setProjectFixedTotal(projectId, fixed));
         toast.success(
           fixed
             ? `Preis auf ${formatCurrency(grandTotal)} netto festgesetzt`
@@ -391,7 +392,7 @@ export function FinancesSection({
     const sent = !inv.sentAt;
     startTransition(async () => {
       try {
-        await setInvoiceSent(inv.id, sent);
+        unwrap(await setInvoiceSent(inv.id, sent));
         toast.success(
           sent
             ? `Rechnung ${inv.number} als versendet markiert`
@@ -408,7 +409,7 @@ export function FinancesSection({
     const id = deleteInv.id;
     startTransition(async () => {
       try {
-        await deleteInvoice(id);
+        unwrap(await deleteInvoice(id));
         toast.success("Rechnung gelöscht");
         setDeleteInv(null);
       } catch (e) {
@@ -422,7 +423,7 @@ export function FinancesSection({
     const id = deleteOc.id;
     startTransition(async () => {
       try {
-        await deleteOrderConfirmation(id);
+        unwrap(await deleteOrderConfirmation(id));
         toast.success("Auftragsbestätigung gelöscht");
         setDeleteOc(null);
       } catch (e) {
@@ -436,7 +437,7 @@ export function FinancesSection({
     const id = deleteQ.id;
     startTransition(async () => {
       try {
-        await deleteQuote(id);
+        unwrap(await deleteQuote(id));
         toast.success("Angebot gelöscht");
         setDeleteQ(null);
       } catch (e) {
@@ -1103,12 +1104,12 @@ function InvoiceDialog({
             toast.error("Bitte eine Rechnung auswählen, die bemahnt werden soll");
             return;
           }
-          const created = await createInvoice(
+          const created = unwrap(await createInvoice(
             projectId,
             computedDueDate,
             0,
             { relatedInvoiceId: reminderTarget }
-          );
+          ));
           toast.success(`Mahnung ${created.number} angelegt`);
           onCreated(created.id, created.number);
         } else if (invoiceMode === "PREPAYMENT") {
@@ -1116,15 +1117,15 @@ function InvoiceDialog({
             toast.error("Bitte einen Prozentsatz größer als 0 angeben");
             return;
           }
-          const inv = await createInvoice(projectId, computedDueDate, defaultTotal, {
+          const inv = unwrap(await createInvoice(projectId, computedDueDate, defaultTotal, {
             prepaymentPercent: pct,
-          });
+          }));
           toast.success(`Vorkasse-Rechnung ${inv.number} (${pct}%) angelegt`);
           onCreated(inv.id, inv.number);
         } else if (invoiceMode === "FINAL") {
-          const inv = await createInvoice(projectId, computedDueDate, defaultTotal, {
+          const inv = unwrap(await createInvoice(projectId, computedDueDate, defaultTotal, {
             isFinal: true,
-          });
+          }));
           toast.success(`Schlussrechnung ${inv.number} angelegt`);
           onCreated(inv.id, inv.number);
         } else {
@@ -1136,12 +1137,12 @@ function InvoiceDialog({
               return;
             }
             for (const inv of plainInvoices) {
-              await deleteInvoice(inv.id);
+              unwrap(await deleteInvoice(inv.id));
             }
           }
-          const inv = await createInvoice(projectId, computedDueDate, defaultTotal, {
+          const inv = unwrap(await createInvoice(projectId, computedDueDate, defaultTotal, {
             customNumber: willOverwrite ? customNumber.trim() : undefined,
-          });
+          }));
           toast.success(
             willOverwrite
               ? `Rechnung ${inv.number} angelegt (alte überschrieben)`
@@ -1412,20 +1413,20 @@ function QuoteDialog({
           // markieren wir die alten Angebote nun als „ersetzt durch X" via
           // createReplacementQuote. So bleiben die alten Public-URLs
           // (acceptToken) gültig und leiten den Kunden auf die neue Version.
-          q = await createReplacementQuote(
+          q = unwrap(await createReplacementQuote(
             projectId,
             computedExpiresAt,
             defaultTotal,
             notes,
             existingQuotes.map((eq) => eq.id),
-          );
+          ));
         } else {
-          q = await createQuote(
+          q = unwrap(await createQuote(
             projectId,
             computedExpiresAt,
             defaultTotal,
             notes,
-          );
+          ));
         }
         toast.success(
           hasExisting
@@ -1594,11 +1595,11 @@ function SendOrDownloadDialog({
       try {
         const copies = { cc, bcc };
         if (kind === "quote") {
-          await sendQuoteEmail(documentId!, to, subject, body, copies);
+          unwrap(await sendQuoteEmail(documentId!, to, subject, body, copies));
         } else if (kind === "orderConfirmation") {
-          await sendOrderConfirmationEmail(documentId!, to, subject, body, copies);
+          unwrap(await sendOrderConfirmationEmail(documentId!, to, subject, body, copies));
         } else {
-          await sendInvoiceEmail(documentId!, to, subject, body, copies);
+          unwrap(await sendInvoiceEmail(documentId!, to, subject, body, copies));
         }
         toast.success(`${label} ${documentNumber} per E-Mail versendet`);
         onOpenChange(false);
@@ -1913,11 +1914,11 @@ function OrderConfirmationDialog({
     e.preventDefault();
     startTransition(async () => {
       try {
-        const oc = await createOrderConfirmation(
+        const oc = unwrap(await createOrderConfirmation(
           projectId,
           quoteId === "none" ? null : quoteId,
           notes
-        );
+        ));
         toast.success(`Auftragsbestätigung ${oc.number} angelegt`);
         onCreated(oc.id, oc.number);
         onOpenChange(false);

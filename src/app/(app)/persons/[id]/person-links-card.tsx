@@ -10,6 +10,7 @@ import { Copy, RefreshCw, Loader2, Check, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import { regeneratePersonToken } from "../actions";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 /**
  * Persönliche Links einer Person: ICS-Kalender-Abo + Zeiterfassungs-Seite.
@@ -56,7 +57,7 @@ export function PersonLinksCard({
       return;
     startTransition(async () => {
       try {
-        const fresh = await regeneratePersonToken(personId);
+        const fresh = unwrap(await regeneratePersonToken(personId));
         setToken(fresh);
         toast.success("Neuer Token aktiv");
       } catch (e) {

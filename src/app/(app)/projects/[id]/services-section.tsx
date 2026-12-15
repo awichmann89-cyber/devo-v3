@@ -157,6 +157,7 @@ import { useTransitionSaveStatus } from "@/lib/use-auto-save";
 import { AutoSaveIndicator } from "@/components/ui/auto-save-indicator";
 import { DocumentDownloadButton } from "@/components/project/document-download-button";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 export interface ProjectServiceVM {
   id: string;
@@ -412,10 +413,10 @@ export function ServicesSection({
     const ordered = arrayMove(rows, oldIdx, newIdx);
     startTransition(async () => {
       try {
-        await reorderGroupItems(
+        unwrap(await reorderGroupItems(
           projectId,
           ordered.map((r) => ({ kind: r.kind, id: r.id }))
-        );
+        ));
       } catch (err) {
         toastError(err, "Verschieben");
       }
@@ -426,7 +427,7 @@ export function ServicesSection({
   function handleRenameGroup(id: string, name: string) {
     startTransition(async () => {
       try {
-        await renameProjectGroup(id, name);
+        unwrap(await renameProjectGroup(id, name));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -440,7 +441,7 @@ export function ServicesSection({
     [ids[index], ids[j]] = [ids[j], ids[index]];
     startTransition(async () => {
       try {
-        await reorderProjectGroups(ids);
+        unwrap(await reorderProjectGroups(ids));
       } catch (e) {
         toastError(e, "Verschieben");
       }
@@ -450,7 +451,7 @@ export function ServicesSection({
   function handleAddNote(groupId: string) {
     startTransition(async () => {
       try {
-        await addGroupComment(projectId, groupId, "Zwischenüberschrift");
+        unwrap(await addGroupComment(projectId, groupId, "Zwischenüberschrift"));
       } catch (e) {
         toastError(e, "Anlegen");
       }
@@ -460,7 +461,7 @@ export function ServicesSection({
   function handleSaveNote(id: string, text: string) {
     startTransition(async () => {
       try {
-        await updateGroupComment(id, text);
+        unwrap(await updateGroupComment(id, text));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -470,7 +471,7 @@ export function ServicesSection({
   function handleDeleteNote(id: string) {
     startTransition(async () => {
       try {
-        await deleteGroupComment(id);
+        unwrap(await deleteGroupComment(id));
       } catch (e) {
         toastError(e, "Löschen");
       }
@@ -505,10 +506,10 @@ export function ServicesSection({
     let groupId = activeGroupId;
     if (!groupId) {
       try {
-        const res = await createProjectGroup(projectId, {
+        const res = unwrap(await createProjectGroup(projectId, {
           name: "Allgemein",
           kind: "SERVICE",
-        });
+        }));
         groupId = res.id;
         setActiveGroupId(groupId);
       } catch (e) {
@@ -521,11 +522,11 @@ export function ServicesSection({
       try {
         // Transport-Positionen mit Vorbelegung planen ihre Einheit gleich mit —
         // das melden wir zurück, damit die Blockierung nicht unbemerkt passiert.
-        const res = await addProjectService(projectId, {
+        const res = unwrap(await addProjectService(projectId, {
           serviceItemId,
           groupId: gid,
           quantity: 1,
-        });
+        }));
         if (res?.vehicleName) {
           toast.success(`Position hinzugefügt — ${res.vehicleName} eingeplant`);
         }
@@ -540,7 +541,7 @@ export function ServicesSection({
     if (!isFinite(q) || q < 0) return;
     startTransition(async () => {
       try {
-        await updateProjectService(ps.id, { quantity: q });
+        unwrap(await updateProjectService(ps.id, { quantity: q }));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -553,7 +554,7 @@ export function ServicesSection({
     if (newVal !== null && (!isFinite(newVal) || newVal < 0)) return;
     startTransition(async () => {
       try {
-        await updateProjectService(ps.id, { unitPriceOverride: newVal });
+        unwrap(await updateProjectService(ps.id, { unitPriceOverride: newVal }));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -563,7 +564,7 @@ export function ServicesSection({
   function handleMoveToGroup(serviceId: string, groupId: string) {
     startTransition(async () => {
       try {
-        await moveProjectServiceToGroup(serviceId, groupId);
+        unwrap(await moveProjectServiceToGroup(serviceId, groupId));
       } catch (e) {
         toastError(e, "Verschieben");
       }
@@ -575,7 +576,7 @@ export function ServicesSection({
     const id = confirmRemove.id;
     startTransition(async () => {
       try {
-        await removeProjectService(id);
+        unwrap(await removeProjectService(id));
         toast.success("Position entfernt");
         setConfirmRemove(null);
       } catch (e) {
@@ -595,7 +596,7 @@ export function ServicesSection({
     if (newVal !== null && (!isFinite(newVal) || newVal < 0)) return;
     startTransition(async () => {
       try {
-        await updateAssignmentRate(a.id, newVal, kind);
+        unwrap(await updateAssignmentRate(a.id, newVal, kind));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -605,7 +606,7 @@ export function ServicesSection({
   function handleInvoiceToggle(a: PersonAssignmentVM) {
     startTransition(async () => {
       try {
-        await setAssignmentInvoiceReceived(a.id, !a.invoiceReceived);
+        unwrap(await setAssignmentInvoiceReceived(a.id, !a.invoiceReceived));
       } catch (e) {
         toastError(e, "Speichern");
       }
@@ -615,7 +616,7 @@ export function ServicesSection({
   function handleRemoveAssignment(a: PersonAssignmentVM) {
     startTransition(async () => {
       try {
-        await removePersonAssignment(a.id);
+        unwrap(await removePersonAssignment(a.id));
         toast.success(
           a.loggedMinutes > 0
             ? "Einsatz entfernt — erfasste Zeiten bleiben erhalten"
@@ -630,7 +631,7 @@ export function ServicesSection({
   function handleRemoveVehicleAssignment(a: VehicleAssignmentVM) {
     startTransition(async () => {
       try {
-        await removeVehicleAssignment(a.id);
+        unwrap(await removeVehicleAssignment(a.id));
         toast.success("Einsatz entfernt");
       } catch (e) {
         toastError(e, "Löschen");
@@ -648,20 +649,20 @@ export function ServicesSection({
     startTransition(async () => {
       try {
         if (groupDialog.mode === "create") {
-          const res = await createProjectGroup(projectId, {
+          const res = unwrap(await createProjectGroup(projectId, {
             name,
             kind: "SERVICE",
             billable: groupDialog.billable,
             billingPeriodIds: groupDialog.billingPeriodIds,
-          });
+          }));
           setActiveGroupId(res.id);
           toast.success("Gruppe angelegt");
         } else if (groupDialog.id) {
-          await updateProjectGroup(groupDialog.id, {
+          unwrap(await updateProjectGroup(groupDialog.id, {
             name,
             billable: groupDialog.billable,
             billingPeriodIds: groupDialog.billingPeriodIds,
-          });
+          }));
           toast.success("Gruppe gespeichert");
         }
         setGroupDialog(null);
@@ -676,7 +677,7 @@ export function ServicesSection({
     const gid = deleteGroupPrompt.id;
     startTransition(async () => {
       try {
-        await deleteProjectGroup(gid, moveTo ?? null);
+        unwrap(await deleteProjectGroup(gid, moveTo ?? null));
         toast.success(
           moveTo
             ? "Gruppe gelöscht — Positionen verschoben"

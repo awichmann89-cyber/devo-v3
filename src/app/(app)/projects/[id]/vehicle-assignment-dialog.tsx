@@ -50,6 +50,7 @@ import {
   updateVehicleAssignment,
 } from "./vehicle-assignments-actions";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 /** Fahrer-Auswahl (Personalstamm, optional). */
 export interface DriverOptionVM {
@@ -210,10 +211,10 @@ export function VehicleAssignmentDialog({
     startTransition(async () => {
       try {
         if (assignment) {
-          await updateVehicleAssignment(assignment.id, payload);
+          unwrap(await updateVehicleAssignment(assignment.id, payload));
           toast.success("Einsatz aktualisiert");
         } else if (projectServiceId) {
-          await addVehicleAssignment(projectServiceId, payload);
+          unwrap(await addVehicleAssignment(projectServiceId, payload));
           toast.success("Einheit eingeplant");
         }
         onOpenChange(false);

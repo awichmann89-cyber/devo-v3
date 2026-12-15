@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireRole, CAN_WRITE } from "@/lib/auth-helpers";
 import { recomputeInvoiceNextSequence, recomputeQuoteNextSequence, recomputeReminderNextSequence, getSettings } from "@/lib/settings";
 import { createInvoice } from "../projects/[id]/finances-actions";
+import { UserError, guard, unwrap } from "@/lib/action-result";
 
 /**
  * Schaltet eine bestehende Rechnung zwischen regulärer Rechnung und Vorkasse
@@ -16,15 +17,17 @@ export async function setInvoicePrepayment(
   invoiceId: string,
   isPrepayment: boolean
 ) {
-  await requireRole(CAN_WRITE);
-  const inv = await prisma.invoice.update({
-    where: { id: invoiceId },
-    data: { isPrepayment },
-    select: { projectId: true },
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const inv = await prisma.invoice.update({
+      where: { id: invoiceId },
+      data: { isPrepayment },
+      select: { projectId: true },
+    });
+    revalidatePath("/finances");
+    revalidatePath("/finances/invoices");
+    revalidatePath(`/projects/${inv.projectId}`);
   });
-  revalidatePath("/finances");
-  revalidatePath("/finances/invoices");
-  revalidatePath(`/projects/${inv.projectId}`);
 }
 
 /**
@@ -40,77 +43,81 @@ export async function setInvoicePrepayment(
  *   den Statuswechsel nicht automatisch rückgängig (manuell änderbar).
  */
 export async function setInvoicePaid(invoiceId: string, paidAt: Date | null) {
-  await requireRole(CAN_WRITE);
-  // Der Zahlungseingang ist Grundlage einer abgegebenen Voranmeldung — er
-  // darf sich danach nicht mehr stillschweigend ändern.
-  const current = await prisma.invoice.findUnique({
-    where: { id: invoiceId },
-    select: { vatReturn: { select: { periodKey: true } } },
-  });
-  if (current?.vatReturn) {
-    throw new Error(
-      `Der Zahlungseingang steckt in der abgegebenen Umsatzsteuer-Voranmeldung ${current.vatReturn.periodKey}. Erst dort die Abgabe zurücknehmen.`
-    );
-  }
-  const inv = await prisma.invoice.update({
-    where: { id: invoiceId },
-    data: { paidAt },
-    select: { projectId: true },
-  });
-
-  if (paidAt) {
-    // Mahnungen (kind REMINDER) zählen nicht mit: Zahlungen werden auf der
-    // Original-Rechnung erfasst, die Mahnung dupliziert nur deren Betrag.
-    const [openInvoices, paidFinalInvoices] = await Promise.all([
-      prisma.invoice.count({
-        where: { projectId: inv.projectId, kind: "INVOICE", paidAt: null },
-      }),
-      prisma.invoice.count({
-        where: {
-          projectId: inv.projectId,
-          kind: "INVOICE",
-          isPrepayment: false,
-          paidAt: { not: null },
-        },
-      }),
-    ]);
-    if (openInvoices === 0 && paidFinalInvoices > 0) {
-      await prisma.project.updateMany({
-        where: {
-          id: inv.projectId,
-          status: { notIn: ["COMPLETED", "CANCELLED"] },
-        },
-        data: { status: "COMPLETED" },
-      });
-      revalidatePath("/projects");
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    // Der Zahlungseingang ist Grundlage einer abgegebenen Voranmeldung — er
+    // darf sich danach nicht mehr stillschweigend ändern.
+    const current = await prisma.invoice.findUnique({
+      where: { id: invoiceId },
+      select: { vatReturn: { select: { periodKey: true } } },
+    });
+    if (current?.vatReturn) {
+      throw new UserError(
+        `Der Zahlungseingang steckt in der abgegebenen Umsatzsteuer-Voranmeldung ${current.vatReturn.periodKey}. Erst dort die Abgabe zurücknehmen.`
+      );
     }
-  }
+    const inv = await prisma.invoice.update({
+      where: { id: invoiceId },
+      data: { paidAt },
+      select: { projectId: true },
+    });
 
-  revalidatePath("/finances");
-  revalidatePath("/finances/invoices");
-  revalidatePath("/finances/forecast");
-  revalidatePath(`/projects/${inv.projectId}`);
+    if (paidAt) {
+      // Mahnungen (kind REMINDER) zählen nicht mit: Zahlungen werden auf der
+      // Original-Rechnung erfasst, die Mahnung dupliziert nur deren Betrag.
+      const [openInvoices, paidFinalInvoices] = await Promise.all([
+        prisma.invoice.count({
+          where: { projectId: inv.projectId, kind: "INVOICE", paidAt: null },
+        }),
+        prisma.invoice.count({
+          where: {
+            projectId: inv.projectId,
+            kind: "INVOICE",
+            isPrepayment: false,
+            paidAt: { not: null },
+          },
+        }),
+      ]);
+      if (openInvoices === 0 && paidFinalInvoices > 0) {
+        await prisma.project.updateMany({
+          where: {
+            id: inv.projectId,
+            status: { notIn: ["COMPLETED", "CANCELLED"] },
+          },
+          data: { status: "COMPLETED" },
+        });
+        revalidatePath("/projects");
+      }
+    }
+
+    revalidatePath("/finances");
+    revalidatePath("/finances/invoices");
+    revalidatePath("/finances/forecast");
+    revalidatePath(`/projects/${inv.projectId}`);
+  });
 }
 
 /**
  * Löscht eine Rechnung von der zentralen Rechnungsliste aus.
  */
 export async function deleteInvoiceFromList(invoiceId: string) {
-  await requireRole(CAN_WRITE);
-  const inv = await prisma.invoice.delete({
-    where: { id: invoiceId },
-    select: { projectId: true, kind: true },
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const inv = await prisma.invoice.delete({
+      where: { id: invoiceId },
+      select: { projectId: true, kind: true },
+    });
+    if (inv.kind === "REMINDER") {
+      await recomputeReminderNextSequence();
+    } else {
+      await recomputeInvoiceNextSequence();
+    }
+    revalidatePath("/finances/invoices");
+    revalidatePath("/finances/forecast");
+    revalidatePath("/finances/pending");
+    revalidatePath("/settings");
+    revalidatePath(`/projects/${inv.projectId}`);
   });
-  if (inv.kind === "REMINDER") {
-    await recomputeReminderNextSequence();
-  } else {
-    await recomputeInvoiceNextSequence();
-  }
-  revalidatePath("/finances/invoices");
-  revalidatePath("/finances/forecast");
-  revalidatePath("/finances/pending");
-  revalidatePath("/settings");
-  revalidatePath(`/projects/${inv.projectId}`);
 }
 
 /**
@@ -120,36 +127,40 @@ export async function deleteInvoiceFromList(invoiceId: string) {
  */
 export async function createReminderForInvoice(
   invoiceId: string
-): Promise<{ id: string; number: string }> {
-  await requireRole(CAN_WRITE);
-  const inv = await prisma.invoice.findUnique({
-    where: { id: invoiceId },
-    select: { projectId: true },
-  });
-  if (!inv) throw new Error("Rechnung nicht gefunden");
+) {
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const inv = await prisma.invoice.findUnique({
+      where: { id: invoiceId },
+      select: { projectId: true },
+    });
+    if (!inv) throw new UserError("Rechnung nicht gefunden");
 
-  const settings = await getSettings();
-  const dueDays = Math.max(1, Number(settings.invoiceDueDays) || 7);
-  const dueDate = new Date();
-  dueDate.setDate(dueDate.getDate() + dueDays);
+    const settings = await getSettings();
+    const dueDays = Math.max(1, Number(settings.invoiceDueDays) || 7);
+    const dueDate = new Date();
+    dueDate.setDate(dueDate.getDate() + dueDays);
 
-  const created = await createInvoice(inv.projectId, dueDate, 0, {
-    relatedInvoiceId: invoiceId,
+    const created = unwrap(await createInvoice(inv.projectId, dueDate, 0, {
+      relatedInvoiceId: invoiceId,
+    }));
+    return created;
   });
-  return created;
 }
 
 /**
  * Löscht ein Angebot von der zentralen Angebotsliste aus.
  */
 export async function deleteQuoteFromList(quoteId: string) {
-  await requireRole(CAN_WRITE);
-  const q = await prisma.quote.delete({
-    where: { id: quoteId },
-    select: { projectId: true },
+  return guard(async () => {
+    await requireRole(CAN_WRITE);
+    const q = await prisma.quote.delete({
+      where: { id: quoteId },
+      select: { projectId: true },
+    });
+    await recomputeQuoteNextSequence();
+    revalidatePath("/finances/quotes");
+    revalidatePath("/settings");
+    revalidatePath(`/projects/${q.projectId}`);
   });
-  await recomputeQuoteNextSequence();
-  revalidatePath("/finances/quotes");
-  revalidatePath("/settings");
-  revalidatePath(`/projects/${q.projectId}`);
 }

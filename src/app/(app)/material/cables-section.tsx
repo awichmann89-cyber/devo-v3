@@ -22,6 +22,7 @@ import { toastError } from "@/lib/toast";
 import { deleteCable } from "./cables-actions";
 import { CableDialog } from "./cable-dialog";
 import { groupItemsByCategory } from "@/lib/category-tree";
+import { unwrap } from "@/lib/action-result";
 
 export interface CableVM {
   id: string;
@@ -87,7 +88,7 @@ export function CablesSection({ cables, categories, search }: Props) {
     const id = deleting.id;
     startTransition(async () => {
       try {
-        await deleteCable(id);
+        unwrap(await deleteCable(id));
         toast.success("Kabel gelöscht");
         setDeleting(null);
       } catch (e) {

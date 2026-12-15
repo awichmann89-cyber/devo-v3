@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { CableDialog, CableForDialog } from "../../cable-dialog";
 import { deleteCable } from "../../cables-actions";
 import { toastError } from "@/lib/toast";
+import { unwrap } from "@/lib/action-result";
 
 interface CategoryOpt {
   id: string;
@@ -32,7 +33,7 @@ export function CableActionsButtons({
   function handleDelete() {
     startTransition(async () => {
       try {
-        await deleteCable(cable.id);
+        unwrap(await deleteCable(cable.id));
         toast.success("Kabel gelöscht");
         router.push("/material?tab=cables");
       } catch (e) {
