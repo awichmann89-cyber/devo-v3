@@ -73,6 +73,7 @@ import {
   sendOrderConfirmationEmail,
 } from "./finances-actions";
 import { toastError } from "@/lib/toast";
+import { PlaceholderField } from "@/components/ui/placeholder-field";
 import { downloadEInvoice } from "@/lib/download-e-invoice";
 import type { CostingInput } from "@/lib/project-costing";
 import { RecalculationCard, type CostDocVM } from "./recalculation-card";
@@ -1709,21 +1710,11 @@ function SendOrDownloadDialog({
             )}
             <div className="space-y-2">
               <Label htmlFor="send-subject">Betreff</Label>
-              <Input
-                id="send-subject"
-                required
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-              />
+              <PlaceholderField id="send-subject" required value={subject} onChange={setSubject} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="send-body">Text</Label>
-              <Textarea
-                id="send-body"
-                rows={8}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-              />
+              <PlaceholderField id="send-body" multiline rows={8} value={body} onChange={setBody} />
             </div>
             <DialogFooter>
               <Button
