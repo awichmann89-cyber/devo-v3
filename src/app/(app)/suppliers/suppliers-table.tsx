@@ -23,6 +23,7 @@ import { costKindLabel, costKindVariant } from "@/lib/labels";
 import { formatIban } from "@/lib/company-footer";
 import { SupplierDialog, type SupplierVM } from "./supplier-dialog";
 import { deleteSupplier } from "./actions";
+import { unwrap } from "@/lib/action-result";
 
 type Row = SupplierVM & { personName: string | null; invoiceCount: number };
 
@@ -51,7 +52,7 @@ export function SuppliersTable({
     const id = deleting.id;
     startTransition(async () => {
       try {
-        await deleteSupplier(id);
+        unwrap(await deleteSupplier(id));
         toast.success("Lieferant gelöscht");
         setDeleting(null);
       } catch (e) {

@@ -45,6 +45,7 @@ import type {
   PaymentAccountOption,
   PaymentMethodOption,
 } from "../vm";
+import { unwrap } from "@/lib/action-result";
 
 /**
  * Zahllauf: alle geprüften, offenen Rechnungen nacheinander per GiroCode
@@ -132,12 +133,12 @@ export function PayRun({
     const target = current;
     startTransition(async () => {
       try {
-        await markIncomingInvoicePaid(target.inv.id, {
+        unwrap(await markIncomingInvoicePaid(target.inv.id, {
           paidAt: todayInputValue(),
           paidAmount: target.amount,
           paymentAccountId: accountId,
           paymentMethodId: methodId,
-        });
+        }));
         toast.success(`${target.inv.supplierName ?? target.inv.docNumber} bezahlt`);
         setPaid((prev) => new Set(prev).add(target.inv.id));
         advance(target.inv.id, queue);

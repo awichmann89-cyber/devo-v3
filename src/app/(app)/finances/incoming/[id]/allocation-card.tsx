@@ -28,6 +28,7 @@ import type {
   AllocationSuggestion,
   IncomingInvoiceVM,
 } from "../vm";
+import { unwrap } from "@/lib/action-result";
 
 const AUTO = "__auto__";
 /** Kostenarten, die ein Projekt tragen kann (Gemeinkosten haben keins). */
@@ -144,7 +145,7 @@ export function AllocationCard({
     }
     startTransition(async () => {
       try {
-        await saveCostAllocations(
+        unwrap(await saveCostAllocations(
           invoice.id,
           rows.map((r) => ({
             projectId: r.projectId || null,
@@ -152,7 +153,7 @@ export function AllocationCard({
             amountNet: parseAmount(r.amount),
             invoiceId: r.projectId && r.invoiceId !== AUTO ? r.invoiceId : null,
           }))
-        );
+        ));
         toast.success("Zuordnung gespeichert");
         setDirty(false);
       } catch (e) {

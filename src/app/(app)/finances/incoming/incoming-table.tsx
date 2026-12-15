@@ -51,6 +51,7 @@ import type {
   PaymentAccountOption,
   PaymentMethodOption,
 } from "./vm";
+import { unwrap } from "@/lib/action-result";
 
 const STATUS_ORDER: IncomingInvoiceDisplayStatus[] = [
   "inbox",
@@ -179,7 +180,7 @@ export function IncomingTable({
   function handleCreateManual() {
     startTransition(async () => {
       try {
-        const created = await createManualIncomingInvoice({});
+        const created = unwrap(await createManualIncomingInvoice({}));
         router.push(`/finances/incoming/${created.id}`);
       } catch (e) {
         toastError(e, "Anlegen");
@@ -192,7 +193,7 @@ export function IncomingTable({
     const target = deleteDialog;
     startTransition(async () => {
       try {
-        await deleteIncomingInvoice(target.id);
+        unwrap(await deleteIncomingInvoice(target.id));
         toast.success(`Eingangsrechnung ${target.docNumber} gelöscht`);
         setDeleteDialog(null);
       } catch (e) {

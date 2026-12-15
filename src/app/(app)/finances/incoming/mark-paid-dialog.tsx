@@ -31,6 +31,7 @@ import type {
   PaymentAccountOption,
   PaymentMethodOption,
 } from "./vm";
+import { unwrap } from "@/lib/action-result";
 
 /** Heutiges Datum als YYYY-MM-DD in lokaler Zeit (nicht UTC). */
 export function todayInputValue(): string {
@@ -87,12 +88,12 @@ export function MarkPaidDialog({
     const target = invoice;
     startTransition(async () => {
       try {
-        await markIncomingInvoicePaid(target.id, {
+        unwrap(await markIncomingInvoicePaid(target.id, {
           paidAt: date,
           paidAmount: amount,
           paymentAccountId: accountId,
           paymentMethodId: methodId,
-        });
+        }));
         toast.success(`${target.docNumber} als bezahlt markiert`);
         onClose();
       } catch (err) {

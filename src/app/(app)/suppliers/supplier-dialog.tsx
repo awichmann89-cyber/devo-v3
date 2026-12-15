@@ -31,6 +31,7 @@ import { formatIban } from "@/lib/company-footer";
 import { isValidIban, normalizeIban } from "@/lib/giro-code";
 import { joinAddress, splitAddress } from "@/lib/utils";
 import { createSupplier, updateSupplier } from "./actions";
+import { unwrap } from "@/lib/action-result";
 
 export interface SupplierVM {
   id: string;
@@ -131,10 +132,10 @@ export function SupplierDialog({
           notes: form.notes,
         };
         if (supplier) {
-          await updateSupplier(supplier.id, payload);
+          unwrap(await updateSupplier(supplier.id, payload));
           toast.success("Lieferant aktualisiert");
         } else {
-          const created = await createSupplier(payload);
+          const created = unwrap(await createSupplier(payload));
           toast.success("Lieferant angelegt");
           onCreated?.(created);
         }
