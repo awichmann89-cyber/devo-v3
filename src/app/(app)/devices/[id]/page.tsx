@@ -32,6 +32,7 @@ export default async function DeviceDetailPage(props: { params: Promise<{ id: st
           include: { packUnit: true },
         },
         assignments: {
+          where: { project: { deletedAt: null } },
           include: { project: true },
           orderBy: { project: { planningStart: "desc" } },
           take: 10,

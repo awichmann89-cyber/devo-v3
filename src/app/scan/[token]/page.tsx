@@ -11,7 +11,7 @@ export default async function PublicScanPage(props: {
   const { token } = await props.params;
 
   const project = await prisma.project.findFirst({
-    where: { packToken: token },
+    where: { packToken: token, deletedAt: null },
     include: {
       customer: { select: { name: true } },
       assignments: {

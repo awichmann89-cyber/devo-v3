@@ -25,6 +25,7 @@ export default async function TasksPage() {
       orderBy: { name: "asc" },
     }),
     prisma.projectNote.findMany({
+      where: { project: { deletedAt: null } },
       select: {
         id: true,
         title: true,

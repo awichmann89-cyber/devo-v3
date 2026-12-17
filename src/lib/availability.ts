@@ -34,6 +34,7 @@ export async function findConflicts(
       deviceId: { in: deviceIds },
       projectId: excludeProjectId ? { not: excludeProjectId } : undefined,
       project: {
+        deletedAt: null,
         status: { in: BLOCKING_STATUSES },
         kind: { not: ProjectKind.VERKAUF },
         planningStart: { lte: end },
@@ -69,6 +70,7 @@ export async function getOverlappingAssignments(
     where: {
       deviceId: { in: deviceIds },
       project: {
+        deletedAt: null,
         status: { in: BLOCKING_STATUSES },
         kind: { not: ProjectKind.VERKAUF },
         planningStart: { lte: end },

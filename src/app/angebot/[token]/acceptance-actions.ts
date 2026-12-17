@@ -78,12 +78,15 @@ export async function acceptQuote(input: {
           id: true,
           status: true,
           name: true,
+          deletedAt: true,
           maintainer: { select: { name: true, email: true } },
         },
       },
     },
   });
   if (!quote) return { ok: false, reason: "UNKNOWN_TOKEN" };
+  // Projekt im Papierkorb: Das Angebot gilt als gelöscht.
+  if (quote.project.deletedAt) return { ok: false, reason: "UNKNOWN_TOKEN" };
   if (quote.acceptedAt) return { ok: false, reason: "ALREADY_ACCEPTED" };
   if (quote.supersededByQuoteId) return { ok: false, reason: "SUPERSEDED" };
 

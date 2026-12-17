@@ -17,7 +17,7 @@ export default async function PublicEinsatzPage(props: {
 
   const [assignments, timeEntries] = await Promise.all([
     prisma.personAssignment.findMany({
-      where: { personId: person.id },
+      where: { personId: person.id, project: { deletedAt: null } },
       include: {
         projectService: {
           select: { serviceItem: { select: { name: true } } },
@@ -35,7 +35,7 @@ export default async function PublicEinsatzPage(props: {
       },
     }),
     prisma.timeEntry.findMany({
-      where: { personId: person.id },
+      where: { personId: person.id, project: { deletedAt: null } },
       include: { project: { select: { name: true } } },
       orderBy: { workDate: "desc" },
     }),

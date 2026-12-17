@@ -112,7 +112,11 @@ export async function buildTaxExport(options: TaxExportOptions): Promise<TaxExpo
   const [rules, outgoingRows, incomingRows] = await Promise.all([
     loadVatRules(),
     prisma.invoice.findMany({
-      where: { kind: "INVOICE", OR: [{ date: range }, { paidAt: range }] },
+      where: {
+        kind: "INVOICE",
+        project: { deletedAt: null },
+        OR: [{ date: range }, { paidAt: range }],
+      },
       include: {
         project: { select: { name: true, customer: { select: { name: true } } } },
         vatReturn: { select: { periodKey: true } },

@@ -37,6 +37,7 @@ export async function GET(req: Request, props: { params: Promise<{ id: string }>
   const entries = await prisma.timeEntry.findMany({
     where: {
       personId: id,
+      project: { deletedAt: null },
       workDate: {
         gte: new Date(Date.UTC(year, monthNum - 1, 1)),
         lt: new Date(Date.UTC(year, monthNum, 1)),

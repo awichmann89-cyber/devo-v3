@@ -56,7 +56,7 @@ export async function loadPersonBookings(
   const rows = await prisma.personAssignment.findMany({
     where: {
       personId: { in: personIds },
-      project: { is: { status: { not: ProjectStatus.CANCELLED } } },
+      project: { is: { deletedAt: null, status: { not: ProjectStatus.CANCELLED } } },
     },
     select: {
       id: true,
@@ -115,7 +115,7 @@ export async function loadVehicleBookings(
   const rows = await prisma.vehicleAssignment.findMany({
     where: {
       vehicleId: vehicleIds !== null ? { in: vehicleIds } : undefined,
-      project: { is: { status: { not: ProjectStatus.CANCELLED } } },
+      project: { is: { deletedAt: null, status: { not: ProjectStatus.CANCELLED } } },
     },
     select: {
       id: true,

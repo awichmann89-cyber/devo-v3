@@ -10,6 +10,7 @@ export default async function PendingInvoicingPage() {
 
   const projects = await prisma.project.findMany({
     where: {
+      deletedAt: null,
       planningEnd: { lt: now },
       kind: { not: ProjectKind.SPENDE },
       status: { not: ProjectStatus.CANCELLED },

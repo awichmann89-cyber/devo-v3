@@ -35,9 +35,14 @@ export async function addTimeEntryWithToken(
 
   const assignment = await prisma.personAssignment.findUnique({
     where: { id: assignmentId },
-    select: { personId: true, projectId: true, hourlyRate: true },
+    select: {
+      personId: true,
+      projectId: true,
+      hourlyRate: true,
+      project: { select: { deletedAt: true } },
+    },
   });
-  if (!assignment || assignment.personId !== person.id) {
+  if (!assignment || assignment.personId !== person.id || assignment.project.deletedAt) {
     return { ok: false, error: "Einsatz nicht gefunden" };
   }
 

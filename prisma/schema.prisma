@@ -38,6 +38,7 @@ model User {
 
   createdProjects    Project[]     @relation("ProjectCreator")
   maintainedProjects Project[]     @relation("ProjectMaintainer")
+  trashedProjects    Project[]     @relation("ProjectTrasher")
   uploadedFiles      ProjectFile[] @relation("ProjectFileUploader")
   createdIncomingInvoices IncomingInvoice[] @relation("IncomingInvoiceCreator")
   // Verknüpfte Person aus dem Personalstamm (optional, 1:1)
@@ -381,6 +382,18 @@ model Project {
   maintainerId String?
   maintainer   User?   @relation("ProjectMaintainer", fields: [maintainerId], references: [id], onDelete: SetNull)
 
+  // Papierkorb: Ist deletedAt gesetzt, gilt das Projekt samt Angeboten,
+  // Rechnungen, Buchungen und Arbeitszeiten überall als gelöscht — es blockt
+  // kein Material und erscheint in keiner Liste —, die Daten bleiben aber
+  // vollständig erhalten und lassen sich wiederherstellen. Jede Abfrage, die
+  // Projekte oder daran hängende Daten anzeigt oder auswertet, filtert daher
+  // auf deletedAt: null. Endgültig gelöscht wird nur von Hand aus dem
+  // Papierkorb (siehe projects/trash).
+  deletedAt   DateTime?
+  // Wer das Projekt in den Papierkorb verschoben hat.
+  deletedById String?
+  deletedBy   User?     @relation("ProjectTrasher", fields: [deletedById], references: [id], onDelete: SetNull)
+
   assignments        ProjectAssignment[]
   cableAssignments   ProjectCableAssignment[]
   adHocItems         ProjectAdHocItem[]
@@ -423,6 +436,7 @@ model Project {
   @@index([status])
   @@index([customerId])
   @@index([planningStart, planningEnd])
+  @@index([deletedAt])
 }
 
 // Gruppen-Typ: gehört zum Material-, zum Personal/Transport- oder zum

@@ -40,6 +40,7 @@ export default async function ForecastPage(props: {
   // Alle Projekte im Range laden (inkl. CANCELLED — Filter passiert clientseitig)
   const allProjects = await prisma.project.findMany({
     where: {
+      deletedAt: null,
       planningEnd: { gte: fromEnd },
       planningStart: { lte: toEnd },
     },

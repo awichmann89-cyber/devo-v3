@@ -14,10 +14,11 @@ export default async function DashboardPage() {
   const [deviceCount, projectCount, packUnitCount, upcomingProjects, activeProjects] =
     await Promise.all([
       prisma.device.count(),
-      prisma.project.count(),
+      prisma.project.count({ where: { deletedAt: null } }),
       prisma.packUnit.count(),
       prisma.project.findMany({
         where: {
+          deletedAt: null,
           status: { in: [ProjectStatus.CONFIRMED, ProjectStatus.DRAFT] },
           planningStart: { gte: new Date() },
         },
@@ -26,6 +27,7 @@ export default async function DashboardPage() {
       }),
       prisma.project.findMany({
         where: {
+          deletedAt: null,
           status: ProjectStatus.ACTIVE,
         },
         orderBy: { planningEnd: "asc" },

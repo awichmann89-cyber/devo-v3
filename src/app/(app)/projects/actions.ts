@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { requireRole, CAN_WRITE } from "@/lib/auth-helpers";
+import { requireRole, CAN_WRITE, CAN_ADMIN } from "@/lib/auth-helpers";
+import { del } from "@vercel/blob";
 import {
   projectSchema,
   projectUpdateCoreSchema,
@@ -75,8 +76,12 @@ export async function updateProject(id: string, input: unknown) {
     // Reservierungslogik weiß, welches Projekt bei Material-Konflikten Vorrang hat.
     const existing = await prisma.project.findUnique({
       where: { id },
-      select: { confirmedAt: true, kind: true, createdAt: true },
+      select: { confirmedAt: true, kind: true, createdAt: true, deletedAt: true },
     });
+    // Z.B. ein noch offener Tab, nachdem ein Kollege das Projekt gelöscht hat.
+    if (existing?.deletedAt) {
+      throw new UserError("Das Projekt liegt im Papierkorb und kann nicht bearbeitet werden.");
+    }
 
     // Kategorie-Wechsel von/zu Verkauf: Verkaufsprojekte haben keine Zeiträume.
     // → Verkauf: Planungszeitraum auf das Erstellungsdatum, Berechnungszeiträume
@@ -133,16 +138,73 @@ export async function updateProject(id: string, input: unknown) {
   });
 }
 
-export async function deleteProject(id: string) {
+function revalidateProjectLists() {
+  revalidatePath("/projects");
+  revalidatePath("/projects/trash");
+  revalidatePath("/finances/quotes");
+  revalidatePath("/finances/invoices");
+  revalidatePath("/finances/forecast");
+}
+
+/**
+ * „Löschen" im Projekt: verschiebt es in den Papierkorb. Daten, Dokumente und
+ * Nummern bleiben unangetastet — das Projekt verschwindet nur aus allen
+ * Listen und Auswertungen und gibt sein Material frei (siehe
+ * Project.deletedAt). Festgehalten wird, wer es wann verschoben hat.
+ */
+export async function trashProject(id: string) {
+  return guard(async () => {
+    const session = await requireRole(CAN_WRITE);
+    await prisma.project.updateMany({
+      where: { id, deletedAt: null },
+      data: { deletedAt: new Date(), deletedById: session.user.id },
+    });
+    revalidateProjectLists();
+    redirect("/projects");
+  });
+}
+
+/** Holt ein Projekt samt allem, was daran hängt, aus dem Papierkorb zurück. */
+export async function restoreProject(id: string) {
   return guard(async () => {
     await requireRole(CAN_WRITE);
+    const restored = await prisma.project.updateMany({
+      where: { id, deletedAt: { not: null } },
+      data: { deletedAt: null, deletedById: null },
+    });
+    if (restored.count === 0) throw new UserError("Das Projekt liegt nicht im Papierkorb.");
+    revalidateProjectLists();
+    revalidatePath(`/projects/${id}`);
+  });
+}
+
+/**
+ * Löscht ein Projekt endgültig — der einzige Weg, auf dem Projektdaten die
+ * Datenbank verlassen. Bewusst mit mehreren Hürden: nur Admins, nur aus dem
+ * Papierkorb, und der Projektname muss zur Bestätigung eingetippt werden.
+ */
+export async function purgeProject(id: string, confirmName: string) {
+  return guard(async () => {
+    await requireRole(CAN_ADMIN);
+
+    const project = await prisma.project.findUnique({
+      where: { id },
+      select: { name: true, deletedAt: true, files: { select: { blobUrl: true } } },
+    });
+    if (!project) throw new UserError("Projekt nicht gefunden");
+    if (!project.deletedAt) {
+      throw new UserError("Nur Projekte im Papierkorb lassen sich endgültig löschen.");
+    }
+    if (confirmName.trim() !== project.name.trim()) {
+      throw new UserError("Der eingegebene Projektname stimmt nicht.");
+    }
 
     // Quote + Invoice + TimeEntry hängen mit onDelete: Restrict am Projekt —
     // die DB verhindert also ein stilles Kaskadieren der Finanz-Dokumente und
-    // Lohn-Belege. Beim bewussten Löschen des Projekts (Confirm-Dialog warnt
-    // explizit) räumen wir sie daher in derselben Transaktion mit ab. Mahnungen
-    // hängen per Cascade an ihrer Rechnung bzw. tragen selbst die projectId;
-    // PersonAssignments kaskadieren über die projectId automatisch.
+    // Lohn-Belege. Beim endgültigen Löschen räumen wir sie daher in derselben
+    // Transaktion mit ab. Mahnungen hängen per Cascade an ihrer Rechnung bzw.
+    // tragen selbst die projectId; PersonAssignments kaskadieren über die
+    // projectId automatisch.
     const [deletedOrderConfirmations, deletedQuotes, deletedInvoices] = await prisma.$transaction([
       // Vor den Angeboten, da Auftragsbestätigungen darauf verweisen können.
       prisma.orderConfirmation.deleteMany({ where: { projectId: id } }),
@@ -153,7 +215,8 @@ export async function deleteProject(id: string) {
     ]);
 
     // Nummernkreise freigeben, falls ein gelöschtes Dokument die höchste
-    // Nummer trug — analog zu deleteQuote/deleteInvoice.
+    // Nummer trug — analog zu deleteQuote/deleteInvoice. Solange das Projekt
+    // nur im Papierkorb lag, blieben seine Nummern vergeben.
     if (deletedQuotes.count > 0) await recomputeQuoteNextSequence();
     if (deletedOrderConfirmations.count > 0) await recomputeOrderConfirmationNextSequence();
     if (deletedInvoices.count > 0) {
@@ -161,12 +224,13 @@ export async function deleteProject(id: string) {
       await recomputeReminderNextSequence();
     }
 
-    revalidatePath("/projects");
-    revalidatePath("/finances/quotes");
-    revalidatePath("/finances/invoices");
-    revalidatePath("/finances/forecast");
+    // Hochgeladene Projektdateien liegen im Blob-Store, nicht in der DB.
+    if (project.files.length > 0) {
+      await del(project.files.map((f) => f.blobUrl)).catch(() => null);
+    }
+
+    revalidateProjectLists();
     revalidatePath("/settings");
-    redirect("/projects");
   });
 }
 

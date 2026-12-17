@@ -36,10 +36,12 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
   const quote = await prisma.quote.findUnique({
     where: { acceptToken: token },
     include: {
-      project: { select: { id: true, name: true } },
+      project: { select: { id: true, name: true, deletedAt: true } },
     },
   });
   if (!quote) notFound();
+  // Projekt im Papierkorb: Das Angebot gilt als gelöscht.
+  if (quote.project.deletedAt) notFound();
 
   // Supersession-Kette folgen — wenn dieses Angebot ersetzt wurde, weiterleiten
   // auf die finale (aktuelle) Version. Max. 10 Hops als Schutz vor Zyklen.
@@ -49,7 +51,7 @@ export default async function PublicQuotePage({ params, searchParams }: PageProp
     while (current.supersededByQuoteId && hops < 10) {
       const next = await prisma.quote.findUnique({
         where: { id: current.supersededByQuoteId },
-        include: { project: { select: { id: true, name: true } } },
+        include: { project: { select: { id: true, name: true, deletedAt: true } } },
       });
       if (!next || !next.acceptToken) break;
       current = next;

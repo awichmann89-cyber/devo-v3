@@ -29,9 +29,9 @@ export async function GET(
 
   const quote = await prisma.quote.findUnique({
     where: { acceptToken: cleanToken },
-    select: { id: true, projectId: true },
+    select: { id: true, projectId: true, project: { select: { deletedAt: true } } },
   });
-  if (!quote) {
+  if (!quote || quote.project.deletedAt) {
     return new NextResponse("Angebot nicht gefunden", { status: 404 });
   }
 

@@ -82,8 +82,15 @@ export async function deleteCustomer(id: string) {
     });
     if (!c) throw new UserError("Kunde nicht gefunden");
     if (c._count.projects > 0) {
+      const trashed = await prisma.project.count({
+        where: { customerId: id, deletedAt: { not: null } },
+      });
       throw new UserError(
-        `Kunde hat noch ${c._count.projects} Projekt(e). Erst dort den Kunden entfernen.`
+        trashed === c._count.projects
+          ? `Kunde hat noch ${trashed} Projekt(e) im Papierkorb. Erst dort wiederherstellen oder endgültig löschen.`
+          : `Kunde hat noch ${c._count.projects - trashed} Projekt(e)${
+              trashed > 0 ? ` und ${trashed} im Papierkorb` : ""
+            }. Erst dort den Kunden entfernen.`
       );
     }
     await prisma.customer.delete({ where: { id } });

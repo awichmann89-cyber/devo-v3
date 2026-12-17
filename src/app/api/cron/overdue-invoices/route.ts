@@ -30,6 +30,7 @@ export async function GET(req: Request) {
   const overdue = await prisma.invoice.findMany({
     where: {
       kind: "INVOICE",
+      project: { deletedAt: null },
       paidAt: null,
       overdueNotifiedAt: null,
       dueDate: { lt: now },

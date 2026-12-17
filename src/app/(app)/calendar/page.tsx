@@ -37,6 +37,7 @@ export default async function CalendarPage(props: { searchParams: Promise<{ mont
 
   const projects = await prisma.project.findMany({
     where: {
+      deletedAt: null,
       planningStart: { lte: gridEnd },
       planningEnd: { gte: gridStart },
       // Verkaufsprojekte haben keinen Zeitraum — nichts zu planen.
@@ -74,7 +75,7 @@ export default async function CalendarPage(props: { searchParams: Promise<{ mont
 
   const myAssignments = linkedPerson
     ? await prisma.personAssignment.findMany({
-        where: { personId: linkedPerson.id },
+        where: { personId: linkedPerson.id, project: { deletedAt: null } },
         include: {
           projectService: {
             select: { serviceItem: { select: { name: true } } },

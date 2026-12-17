@@ -22,7 +22,7 @@ export async function GET(req: Request) {
   // die Termine dann beim nächsten Abruf. Im Cratel-Kalender bleiben sie.
   const projects = await prisma.project.findMany({
     // Verkaufsprojekte haben keinen Zeitraum — kein Kalendereintrag.
-    where: { kind: { not: "VERKAUF" }, status: { not: "CANCELLED" } },
+    where: { deletedAt: null, kind: { not: "VERKAUF" }, status: { not: "CANCELLED" } },
     include: {
       customer: { select: { name: true } },
       projectNotes: { orderBy: { updatedAt: "desc" } },

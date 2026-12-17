@@ -57,9 +57,18 @@ interface Props {
   userId?: string | null;
   /** Aktion rechts in der Filterleiste, z.B. „Projekt anlegen". */
   action?: ReactNode;
+  /** Nebenaktion links davon, z.B. der Link zum Papierkorb. */
+  secondaryAction?: ReactNode;
 }
 
-export function ProjectsTable({ projects, initialFrom, initialTo, userId, action }: Props) {
+export function ProjectsTable({
+  projects,
+  initialFrom,
+  initialTo,
+  userId,
+  action,
+  secondaryAction,
+}: Props) {
   const router = useRouter();
   const params = useSearchParams();
   const [search, setSearch] = useListSearch("projects");
@@ -182,6 +191,7 @@ export function ProjectsTable({ projects, initialFrom, initialTo, userId, action
       title="Projekte"
       info="Veranstaltungen mit Planungs- und Berechnungszeitraum. Zeitraum und Status-Filter werden pro Benutzerprofil gespeichert."
       action={action}
+      secondaryAction={secondaryAction}
       count={{ shown: filtered.length, total: projects.length }}
       filters={
         <>

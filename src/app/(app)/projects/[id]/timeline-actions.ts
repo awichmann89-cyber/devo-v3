@@ -157,6 +157,7 @@ export async function getCableTimeline(
           { projectId: project.id },
           {
             project: {
+              deletedAt: null,
               status: { not: "CANCELLED" },
               kind: { not: "VERKAUF" },
               planningStart: { lte: windowEnd },

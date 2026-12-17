@@ -6,6 +6,7 @@ export default async function FinancesInvoicesPage() {
   await requireAuth();
 
   const invoices = await prisma.invoice.findMany({
+    where: { project: { deletedAt: null } },
     // Stumpf nach Datum: älteste oben, neuste unten.
     orderBy: { date: "asc" },
     include: {

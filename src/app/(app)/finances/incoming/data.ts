@@ -45,7 +45,7 @@ export async function loadSupplierOptions(): Promise<SupplierOption[]> {
 /** Projekte für die Zuordnungs-Auswahl — neueste zuerst, ohne stornierte. */
 export async function loadAllocationProjects(): Promise<AllocationProjectOption[]> {
   const projects = await prisma.project.findMany({
-    where: { status: { not: "CANCELLED" } },
+    where: { deletedAt: null, status: { not: "CANCELLED" } },
     orderBy: { planningStart: "desc" },
     select: {
       id: true,
@@ -93,6 +93,7 @@ export async function loadAllocationSuggestions(invoice: {
   const anchor = invoice.invoiceDate ?? invoice.receivedAt;
   const since = new Date(anchor.getTime() - SUGGESTION_LOOKBACK_DAYS * 86_400_000);
   const projectWhere = {
+    deletedAt: null,
     status: { not: "CANCELLED" as const },
     planningEnd: { gte: since },
   };

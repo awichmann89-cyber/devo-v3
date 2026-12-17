@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { ProjectStatus } from "@prisma/client";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatTile, StatTileGrid } from "@/components/ui/stat-tile";
@@ -31,7 +31,7 @@ import { FinancesSection } from "./finances-section";
 import { CostsSection } from "./costs-section";
 import type { CostDocVM } from "./recalculation-card";
 import { costingRowOf, type CostingRowKey } from "@/lib/project-costing";
-import { DeleteProjectButton } from "./delete-button";
+import { TrashProjectButton } from "./delete-button";
 import { CopyProjectButton } from "./copy-button";
 import { getOverlappingAssignments } from "@/lib/availability";
 import { buildPackList } from "@/lib/packlist";
@@ -179,6 +179,9 @@ export default async function ProjectDetailPage(props: { params: Promise<{ id: s
     }),
   ]);
   if (!project) notFound();
+  // Im Papierkorb ist das Projekt nicht mehr bearbeitbar — dort lässt es sich
+  // wiederherstellen.
+  if (project.deletedAt) redirect("/projects/trash");
   const canWrite = hasRole(session?.user.role, CAN_WRITE);
 
   const [
@@ -369,6 +372,7 @@ export default async function ProjectDetailPage(props: { params: Promise<{ id: s
             cableId: { in: bookedCableIds },
             projectId: { not: project.id },
             project: {
+              deletedAt: null,
               status: { not: "CANCELLED" },
               kind: { not: "VERKAUF" },
               planningStart: { lte: project.planningEnd },
@@ -787,7 +791,7 @@ export default async function ProjectDetailPage(props: { params: Promise<{ id: s
                 isSale={project.kind === "VERKAUF"}
               />
             )}
-            <DeleteProjectButton id={project.id} name={project.name} />
+            <TrashProjectButton id={project.id} name={project.name} />
           </>
         }
       />

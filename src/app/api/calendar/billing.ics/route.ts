@@ -21,7 +21,7 @@ export async function GET(req: Request) {
   // Stornierte Projekte fallen aus dem Abo-Feed — Kalender-Apps entfernen
   // die Termine dann beim nächsten Abruf. Im Cratel-Kalender bleiben sie.
   const projects = await prisma.project.findMany({
-    where: { status: { not: "CANCELLED" } },
+    where: { deletedAt: null, status: { not: "CANCELLED" } },
     include: {
       customer: { select: { name: true } },
       billingPeriods: { orderBy: { start: "asc" } },

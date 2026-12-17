@@ -6,6 +6,7 @@ export default async function FinancesQuotesPage() {
   await requireAuth();
 
   const quotes = await prisma.quote.findMany({
+    where: { project: { deletedAt: null } },
     orderBy: [{ date: "desc" }],
     include: {
       project: {

@@ -304,7 +304,12 @@ export async function loadVatPeriod(period: VatPeriod, rules: VatRule[]): Promis
   const [saleRows, purchaseRows] = await Promise.all([
     prisma.invoice.findMany({
       // Mahnungen zählen nicht: Die Zahlung wird an der Rechnung erfasst.
-      where: { kind: "INVOICE", vatReturnId: null, paidAt: { not: null, lt: upperBound(period) } },
+      where: {
+        kind: "INVOICE",
+        vatReturnId: null,
+        paidAt: { not: null, lt: upperBound(period) },
+        project: { deletedAt: null },
+      },
       select: SALE_SELECT,
       orderBy: { paidAt: "asc" },
     }),

@@ -101,7 +101,7 @@ export async function submitScanWithToken(
     }
 
     const project = await prisma.project.findFirst({
-      where: { packToken: token },
+      where: { packToken: token, deletedAt: null },
       select: {
         id: true,
         assignments: { select: { deviceId: true } },
@@ -252,7 +252,7 @@ export async function togglePackedItemWithToken(
     if (!token) return { ok: false };
 
     const project = await prisma.project.findFirst({
-      where: { packToken: token },
+      where: { packToken: token, deletedAt: null },
       select: {
         id: true,
         assignments: { select: { deviceId: true } },
@@ -323,7 +323,7 @@ export async function resetPackingScansWithToken(
 ) {
   return guard(async () => {
     const project = await prisma.project.findFirst({
-      where: { packToken: token },
+      where: { packToken: token, deletedAt: null },
       select: { id: true },
     });
     if (!project) return { ok: false };
@@ -343,7 +343,7 @@ export async function deletePackingScanWithToken(
 ) {
   return guard(async () => {
     const project = await prisma.project.findFirst({
-      where: { packToken: token },
+      where: { packToken: token, deletedAt: null },
       select: { id: true },
     });
     if (!project) return { ok: false };
