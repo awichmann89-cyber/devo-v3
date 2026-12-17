@@ -122,7 +122,7 @@ export function TrashTable({
     <>
       <ListCard
         title="Papierkorb"
-        info="Gelöschte Projekte bleiben hier samt Angeboten, Rechnungen, Buchungen und Arbeitszeiten erhalten, bis ein Admin sie endgültig löscht. Sie blocken kein Material und zählen in keiner Auswertung mit; ihre Dokumentnummern bleiben vergeben."
+        info="Gelöschte Projekte bleiben hier samt Angeboten, Rechnungen, Buchungen und Arbeitszeiten erhalten, bis ein Admin sie endgültig löscht — das wird unten protokolliert. Sie blocken kein Material und zählen in keiner Auswertung mit; ihre Dokumentnummern bleiben vergeben."
         secondaryAction={
           <Button asChild variant="outline">
             <Link href="/projects">

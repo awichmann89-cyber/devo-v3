@@ -185,11 +185,22 @@ export async function restoreProject(id: string) {
  */
 export async function purgeProject(id: string, confirmName: string) {
   return guard(async () => {
-    await requireRole(CAN_ADMIN);
+    const session = await requireRole(CAN_ADMIN);
 
     const project = await prisma.project.findUnique({
       where: { id },
-      select: { name: true, deletedAt: true, files: { select: { blobUrl: true } } },
+      select: {
+        name: true,
+        planningStart: true,
+        planningEnd: true,
+        deletedAt: true,
+        customer: { select: { name: true } },
+        deletedBy: { select: { name: true, email: true } },
+        files: { select: { blobUrl: true } },
+        quotes: { select: { number: true }, orderBy: { number: "asc" } },
+        orderConfirmations: { select: { number: true }, orderBy: { number: "asc" } },
+        invoices: { select: { number: true }, orderBy: { number: "asc" } },
+      },
     });
     if (!project) throw new UserError("Projekt nicht gefunden");
     if (!project.deletedAt) {
@@ -212,6 +223,25 @@ export async function purgeProject(id: string, confirmName: string) {
       prisma.invoice.deleteMany({ where: { projectId: id } }),
       prisma.timeEntry.deleteMany({ where: { projectId: id } }),
       prisma.project.delete({ where: { id } }),
+      // Protokoll in derselben Transaktion: kein endgültiges Löschen ohne
+      // Eintrag, kein Eintrag ohne Löschen.
+      prisma.projectPurgeLog.create({
+        data: {
+          projectName: project.name,
+          customerName: project.customer?.name ?? null,
+          planningStart: project.planningStart,
+          planningEnd: project.planningEnd,
+          quoteNumbers: project.quotes.map((q) => q.number),
+          orderConfirmationNumbers: project.orderConfirmations.map((o) => o.number),
+          invoiceNumbers: project.invoices.map((i) => i.number),
+          trashedAt: project.deletedAt,
+          trashedByName: project.deletedBy
+            ? project.deletedBy.name || project.deletedBy.email
+            : null,
+          purgedById: session.user.id,
+          purgedByName: session.user.name || session.user.email || "Unbekannt",
+        },
+      }),
     ]);
 
     // Nummernkreise freigeben, falls ein gelöschtes Dokument die höchste

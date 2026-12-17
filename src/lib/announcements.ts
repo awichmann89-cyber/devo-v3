@@ -30,7 +30,7 @@ export const ANNOUNCEMENTS: Announcement[] = [
     steps: [
       "Ein Projekt im Papierkorb verschwindet aus allen Listen und Auswertungen und gibt sein Material frei. Seine Angebots- und Rechnungsnummern bleiben vergeben.",
       "In der Projektliste oben rechts auf „Papierkorb“ klicken: Dort steht, wer das Projekt wann gelöscht hat, und es lässt sich mit einem Klick vollständig wiederherstellen.",
-      "Endgültig löschen können nur Admins – einzeln aus dem Papierkorb und erst, nachdem sie den Projektnamen eingetippt haben.",
+      "Endgültig löschen können nur Admins – einzeln aus dem Papierkorb und erst, nachdem sie den Projektnamen eingetippt haben. Wer was endgültig gelöscht hat, steht danach im Protokoll unter dem Papierkorb.",
     ],
   },
   {

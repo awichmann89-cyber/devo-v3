@@ -39,6 +39,7 @@ model User {
   createdProjects    Project[]     @relation("ProjectCreator")
   maintainedProjects Project[]     @relation("ProjectMaintainer")
   trashedProjects    Project[]     @relation("ProjectTrasher")
+  purgedProjects     ProjectPurgeLog[]
   uploadedFiles      ProjectFile[] @relation("ProjectFileUploader")
   createdIncomingInvoices IncomingInvoice[] @relation("IncomingInvoiceCreator")
   // Verknüpfte Person aus dem Personalstamm (optional, 1:1)
@@ -437,6 +438,35 @@ model Project {
   @@index([customerId])
   @@index([planningStart, planningEnd])
   @@index([deletedAt])
+}
+
+// Protokoll endgültig gelöschter Projekte: Vom Projekt selbst bleibt nach dem
+// Löschen aus dem Papierkorb nichts übrig, deshalb hält dieser Eintrag fest,
+// was gelöscht wurde und von wem. Bewusst ohne Verweis auf das Projekt und mit
+// den Namen als Text, damit der Eintrag auch das Löschen des Nutzers übersteht.
+// Einträge werden nie geändert oder gelöscht.
+model ProjectPurgeLog {
+  id            String   @id @default(cuid())
+  projectName   String
+  customerName  String?
+  planningStart DateTime
+  planningEnd   DateTime
+  // Nummern der mitgelöschten Dokumente
+  quoteNumbers             String[]
+  orderConfirmationNumbers String[]
+  // Rechnungen und Mahnungen
+  invoiceNumbers           String[]
+
+  // Wann und von wem das Projekt zuvor in den Papierkorb verschoben wurde
+  trashedAt     DateTime
+  trashedByName String?
+
+  purgedAt     DateTime @default(now())
+  purgedById   String?
+  purgedBy     User?    @relation(fields: [purgedById], references: [id], onDelete: SetNull)
+  purgedByName String
+
+  @@index([purgedAt])
 }
 
 // Gruppen-Typ: gehört zum Material-, zum Personal/Transport- oder zum
